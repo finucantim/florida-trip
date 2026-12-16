@@ -1,0 +1,2124 @@
+<!DOCTYPE html>
+<!-- saved from url=(0133)blob:https://0fvlepogfvn2nwwf6p73m62gh8o4scgqytd03dahyczawg0jgp-h1039199418.scf.usercontent.goog/817063b2-8ad5-4292-9b89-a291fe9dd44a -->
+<html lang="en" class="dark"><head><meta http-equiv="Content-Type" content="text/html; charset=UTF-8"><script data-bard-client-injected="true">
+  document.addEventListener('input', (event) => {
+    if (event.target && (event.target.isContentEditable || event.target.hasAttribute('contenteditable'))) {
+      const clonedDoc = document.cloneNode(true);
+      const injectedScripts = clonedDoc.querySelectorAll('[data-bard-client-injected="true"]');
+      injectedScripts.forEach(el => el.remove());
+      window.parent.postMessage({
+        type: 'inlineEdit',
+        html: '<!DOCTYPE html>\n' + clonedDoc.documentElement.outerHTML
+      }, '*');
+    }
+  });
+</script><script data-bard-client-injected="true">(function(){'use strict';window.addEventListener("message",a=>{a.data&&a.data.type==="SUPPLEMENTAL_DATA_UPDATE"&&window.dispatchEvent(new CustomEvent("supplementaldataupdate",{detail:a.data.data}))});}).call(this);
+</script><script data-bard-client-injected="true">(function() {
+  let isUpdatingSelection = false;
+  let lastSentText = '';
+  let lastSentRect = null;
+  let selectionTimeoutId = null;
+  let isMouseDown = false;
+  let mousedownPos = {x: 0, y: 0};
+
+  function notifyParentSelectionCleared() {
+    if (!lastSentText) return;
+    lastSentText = '';
+    lastSentRect = null;
+    window.parent.postMessage({
+      type: 'textSelectionCleared',
+    }, '*');
+  }
+
+  function clearSelectionAndNotifyParent() {
+    const selection = window.getSelection();
+    if (selection && selection.rangeCount > 0) {
+      selection.removeAllRanges();
+    }
+    notifyParentSelectionCleared();
+  }
+
+  function handleSelection() {
+    if (isUpdatingSelection) return;
+
+    const selection = window.getSelection();
+    const selectedText = selection ? selection.toString().trim() : '';
+
+    if (selectedText.length > 0 && selection.rangeCount > 0) {
+      const range = selection.getRangeAt(0);
+      let rect = range.getBoundingClientRect();
+      if (rect.width === 0 && rect.height === 0) {
+        const rects = range.getClientRects();
+        if (rects.length > 0) {
+          rect = rects[0];
+        }
+      }
+
+      if (
+        selectedText === lastSentText &&
+        lastSentRect &&
+        Math.abs(rect.top - lastSentRect.top) < 1 &&
+        Math.abs(rect.left - lastSentRect.left) < 1 &&
+        Math.abs(rect.width - lastSentRect.width) < 1 &&
+        Math.abs(rect.height - lastSentRect.height) < 1
+      ) {
+        return;
+      }
+
+      isUpdatingSelection = true;
+      try {
+        // Detect backwards selection before DOM manipulation so direction can be restored.
+        const isBackward =
+          selection.anchorNode &&
+          (selection.anchorNode !== range.startContainer ||
+            selection.anchorOffset !== range.startOffset);
+
+        const originalRange = range.cloneRange();
+
+        const startTag = document.createTextNode('<selection-tag>');
+        const endTag = document.createTextNode('</selection-tag>');
+
+        const rangeStart = range.cloneRange();
+        rangeStart.collapse(true);
+
+        const rangeEnd = range.cloneRange();
+        rangeEnd.collapse(false);
+
+        // Insert end tag first to avoid shifting start boundary if they are in the same node.
+        rangeEnd.insertNode(endTag);
+        rangeStart.insertNode(startTag);
+
+        const fullTextWithTags = document.body.innerText
+          .replace(/<selection-tag>/gi, '<selection-tag>')
+          .replace(new RegExp('</selection-tag>', 'gi'), '</selection-tag>');
+
+        if (startTag.parentNode) {
+          startTag.parentNode.removeChild(startTag);
+        }
+        if (endTag.parentNode) {
+          endTag.parentNode.removeChild(endTag);
+        }
+
+        // Explicitly restore the user's original selection range, preserving backwards
+        // direction via setBaseAndExtent if applicable.
+        selection.removeAllRanges();
+        if (isBackward && selection.setBaseAndExtent) {
+          selection.setBaseAndExtent(
+            originalRange.endContainer,
+            originalRange.endOffset,
+            originalRange.startContainer,
+            originalRange.startOffset,
+          );
+        } else {
+          selection.addRange(originalRange);
+        }
+
+        lastSentText = selectedText;
+        lastSentRect = {
+          top: rect.top,
+          left: rect.left,
+          bottom: rect.bottom,
+          right: rect.right,
+          width: rect.width,
+          height: rect.height,
+        };
+
+        window.parent.postMessage({
+          type: 'textSelection',
+          text: selectedText,
+          fullTextWithTags: fullTextWithTags,
+          rect: lastSentRect,
+        }, '*');
+      } finally {
+        isUpdatingSelection = false;
+      }
+    } else {
+      notifyParentSelectionCleared();
+    }
+  }
+
+  // Dismiss co-creation input on keyboard slide navigation or Escape key.
+  document.addEventListener('keydown', function(e) {
+    if (e.key === 'Escape') {
+      clearSelectionAndNotifyParent();
+      return;
+    }
+    const target = e.target;
+    const isEditing = target instanceof Element && (
+      target.tagName === 'INPUT' ||
+      target.tagName === 'TEXTAREA' ||
+      target.isContentEditable
+    );
+    if (!isEditing && !e.shiftKey && ['ArrowRight', 'ArrowLeft', 'PageDown', 'PageUp', 'Home', 'End'].includes(e.key)) {
+      clearSelectionAndNotifyParent();
+    }
+  }, true);
+
+  // Dismiss co-creation input or handle selection when selection changes via keyboard.
+  document.addEventListener('keyup', function() {
+    const selection = window.getSelection();
+    if (!selection || selection.isCollapsed || !selection.toString().trim()) {
+      notifyParentSelectionCleared();
+    } else {
+      handleSelection();
+    }
+  }, true);
+
+  // Listen to selectionchange for screen readers (e.g. VoiceOver), assistive technologies, and accessibility APIs.
+  // Skips handleSelection() while the mouse button is held down to avoid
+  // interfering with an in-progress drag selection (especially backwards).
+  document.addEventListener('selectionchange', function() {
+    if (isUpdatingSelection) return;
+    if (isMouseDown) return;
+    if (selectionTimeoutId) {
+      clearTimeout(selectionTimeoutId);
+    }
+    selectionTimeoutId = setTimeout(function() {
+      selectionTimeoutId = null;
+      handleSelection();
+    }, 50);
+  });
+
+  // Dismiss co-creation input on hash/page navigation.
+  window.addEventListener('hashchange', function() {
+    clearSelectionAndNotifyParent();
+  });
+
+  // Track selection state and mouse position at mousedown to distinguish
+  // plain clicks (which should dismiss) from drag-to-select (which should not).
+  let selectionAtMousedown = '';
+  document.addEventListener('mousedown', function(e) {
+    if (e.button !== 0) return;
+    isMouseDown = true;
+    mousedownPos = {x: e.clientX, y: e.clientY};
+    const selection = window.getSelection();
+    selectionAtMousedown = selection ? selection.toString().trim() : '';
+  }, true);
+
+  document.addEventListener('mouseup', function(e) {
+    if (e.button !== 0) return;
+    isMouseDown = false;
+    const selection = window.getSelection();
+    const selectedText = selection ? selection.toString().trim() : '';
+
+    // Determine if the mouse moved significantly (drag vs plain click).
+    const dx = Math.abs(e.clientX - mousedownPos.x);
+    const dy = Math.abs(e.clientY - mousedownPos.y);
+    const isPlainClick = dx < 4 && dy < 4;
+
+    // If the selection text is the same as at mousedown and the mouse
+    // barely moved, the user performed a plain click (possibly on a nav
+    // arrow) rather than dragging to create a new selection. In this case,
+    // if there was a prior selection, dismiss the co-creation input.
+    if (isPlainClick && selectedText.length > 0 && selectedText === selectionAtMousedown) {
+      clearSelectionAndNotifyParent();
+      return;
+    }
+
+    handleSelection();
+  }, true);
+
+  // Reset mouse drag state if a context menu opens.
+  window.addEventListener('contextmenu', function() {
+    isMouseDown = false;
+  });
+
+  // Handle the case where the user starts a drag inside the iframe but
+  // releases the mouse button outside it. Without this, isMouseDown would
+  // remain true and selectionchange would never fire handleSelection().
+  window.addEventListener('blur', function() {
+    if (isMouseDown) {
+      isMouseDown = false;
+      const selection = window.getSelection();
+      const selectedText = selection ? selection.toString().trim() : '';
+      if (selectedText.length > 0) {
+        handleSelection();
+      }
+    }
+  });
+})();</script><script data-bard-client-injected="true">
+let realOriginalGetUserMedia = null;
+if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+  realOriginalGetUserMedia = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+}
+
+(function() {
+  if (navigator.mediaDevices && navigator.mediaDevices.__proto__) {
+    try {
+      Object.defineProperty(navigator.mediaDevices.__proto__, 'getUserMedia', {
+        get: function() {
+          return undefined; // Or throw an error
+        },
+        configurable: false
+      });
+    } catch (error) {
+      console.error("Error defining prototype getter:", error);
+    }
+  }
+})();
+
+(function() {
+  const pendingMediaResolvers = {};
+  let nextMediaPromiseId = 0;
+
+  function requestMediaPermissions(constraints) {
+    const mediaPromiseId = nextMediaPromiseId++;
+    const promise = new Promise((resolve, reject) => {
+      pendingMediaResolvers[mediaPromiseId] = (granted) => {
+        delete pendingMediaResolvers[mediaPromiseId];
+        resolve(granted);
+      };
+    });
+
+    window.parent.postMessage({
+      type: 'requestMediaPermission',
+      constraints: constraints,
+      promiseId: mediaPromiseId,
+    }, '*');
+
+    return promise;
+  }
+
+  let originalGetUserMedia = realOriginalGetUserMedia;
+
+  function interceptGetUserMedia() {
+    if (navigator.mediaDevices) {
+      Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
+        value: function(constraints) {
+          return requestMediaPermissions(constraints).then((granted) => {
+            if (granted) {
+              if (originalGetUserMedia) {
+                return originalGetUserMedia(constraints);
+              } else {
+                throw new Error("Original getUserMedia not available.");
+              }
+            } else {
+              throw new DOMException('Permission denied', 'NotAllowedError');
+            }
+          });
+        },
+        writable: false,
+        configurable: false
+      });
+    }
+  }
+
+  interceptGetUserMedia();
+
+  const observer = new MutationObserver(function(mutationsList, observer) {
+    for (const mutation of mutationsList) {
+      if (mutation.type === 'reconfigured' && mutation.name === 'getUserMedia' && mutation.object === navigator.mediaDevices) {
+        interceptGetUserMedia();
+      } else if (mutation.type === 'attributes' && mutation.attributeName === 'getUserMedia' && mutation.target === navigator.mediaDevices) {
+        interceptGetUserMedia();
+      } else if (mutation.type === 'childList' && mutation.addedNodes) {
+        mutation.addedNodes.forEach(node => {
+          if (node === navigator.mediaDevices) {
+            interceptGetUserMedia();
+          }
+        });
+      }
+    }
+  });
+
+  function interceptSpeechRecognition() {
+    if (!window.SpeechRecognition && !window.webkitSpeechRecognition) {
+      return;
+    }
+
+    const OriginalSpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+    const SpeechRecognitionWrapper = function(...args) {
+      const recognizer = new OriginalSpeechRecognition(...args);
+      const originalStart = recognizer.start.bind(recognizer);
+
+      recognizer.start = function() {
+        requestMediaPermissions({ audio: true }).then(granted => {
+          if (granted) {
+            originalStart();
+          } else {
+            const errorEvent = new SpeechRecognitionErrorEvent('error');
+            errorEvent.error = 'not-allowed'; // This is the standard error for permission denial.
+            recognizer.dispatchEvent(errorEvent);
+          }
+        });
+      };
+
+      return recognizer;
+    };
+
+    SpeechRecognitionWrapper.prototype = OriginalSpeechRecognition.prototype;
+    SpeechRecognitionWrapper.prototype.constructor = SpeechRecognitionWrapper;
+
+    if (window.SpeechRecognition) {
+      window.SpeechRecognition = SpeechRecognitionWrapper;
+    }
+    if (window.webkitSpeechRecognition) {
+      window.webkitSpeechRecognition = SpeechRecognitionWrapper;
+    }
+  }
+
+  interceptSpeechRecognition();
+
+  window.addEventListener('message', function(event) {
+    if (event.data) {
+      if (event.data.type === 'resolveMediaPermission') {
+        const { promiseId, granted } = event.data;
+        if (pendingMediaResolvers[promiseId]) {
+          pendingMediaResolvers[promiseId](granted);
+        }
+      }
+    }
+  });
+
+})();</script><script ws-interception-config="{&quot;parentOrigin&quot;:&quot;https://gemini.google.com&quot;,&quot;proxiedDomains&quot;:[]}" data-bard-client-injected="true">(function(){'use strict';var u=typeof Object.defineProperties=="function"?Object.defineProperty:function(b,d,e){if(b==Array.prototype||b==Object.prototype)return b;b[d]=e.value;return b};function v(b){b=["object"==typeof globalThis&&globalThis,b,"object"==typeof window&&window,"object"==typeof self&&self,"object"==typeof global&&global];for(var d=0;d<b.length;++d){var e=b[d];if(e&&e.Math==Math)return e}throw Error("Cannot find global object");}var w=v(this);
+function y(b,d){if(d)a:{var e=w;b=b.split(".");for(var h=0;h<b.length-1;h++){var k=b[h];if(!(k in e))break a;e=e[k]}b=b[b.length-1];h=e[b];d=d(h);d!=h&&d!=null&&u(e,b,{configurable:!0,writable:!0,value:d})}}function z(b){function d(h){return b.next(h)}function e(h){return b.throw(h)}return new Promise(function(h,k){function m(n){n.done?h(n.value):Promise.resolve(n.value).then(d,e).then(m,k)}m(b.next())})}y("globalThis",function(b){return b||w});/*
+
+ Copyright The Closure Library Authors.
+ SPDX-License-Identifier: Apache-2.0
+*/
+function A(b,d){function e(){}e.prototype=d.prototype;b.i=d.prototype;b.prototype=new e;b.prototype.constructor=b;b.h=function(h,k,m){for(var n=Array(arguments.length-2),p=2;p<arguments.length;p++)n[p-2]=arguments[p];return d.prototype[k].apply(h,n)}};function B(b,d,e="*"){function h(a){if(typeof a==="string")return F.encode(a).buffer;if(a instanceof ArrayBuffer)return a.slice(0);if(ArrayBuffer.isView(a))return a.buffer.slice(a.byteOffset,a.byteOffset+a.byteLength);throw Error("Invalid data type");}function k(a){a=h(a);var f={type:"send",data:new Uint8Array(a)},g;(g=r)==null||g.postMessage(f,[a])}function m(){if(!r)throw Error("Data port not captured yet.");r.onmessage=a=>{if(a.data.type==="message"){a=new MessageEvent("message",{data:G.decode(a.data.data)});
+let f;(f=c.onmessage)==null||f.call(c,a);c.dispatchEvent(a)}}}function n(){if(!t)throw Error("Control port not captured yet.");t.onmessage=a=>{switch(a.data.type){case "open":l=1;var f=new Event("open"),g;(g=c.onopen)==null||g.call(c,f);c.dispatchEvent(f);q.forEach(H=>{k(H)});q=[];break;case "close":g=a.data;l=3;g=new CloseEvent("close",{code:g.code,reason:g.reason,wasClean:g.wasClean});(f=c.onclose)==null||f.call(c,g);c.dispatchEvent(g);break;case "error":l=3;f=new Event("error");let x;(x=c.onerror)==
+null||x.call(c,f);c.dispatchEvent(f)}}}function p(a){return z(function*(){var f=new MessageChannel;t=f.port1;var g=new MessageChannel;r=g.port1;n();m();window.parent.postMessage({type:"websocket_open",portOrdering:["control","data"],url:b,protocols:a||[],connectionId:I},e,[f.port2,g.port2])}())}var c=Reflect.construct(EventTarget,[],new.target);c.CONNECTING=0;c.OPEN=1;c.CLOSING=2;c.CLOSED=3;c.url=b;c.binaryType="arraybuffer";c.protocol="";c.extensions="";var l=0,t=null,r=null,q=[],F=new TextEncoder,
+G=new TextDecoder;c.onopen=null;c.onmessage=null;c.onclose=null;c.onerror=null;Object.defineProperty(c,"readyState",{get:()=>l,enumerable:!0,configurable:!0});Object.defineProperty(c,"bufferedAmount",{get:()=>{var a=0;q.forEach(f=>{a+=typeof f==="string"?f.length:f.byteLength});return a},enumerable:!0,configurable:!0});var I=function(){var a;return((a=globalThis.crypto)==null?0:a.randomUUID)?globalThis.crypto.randomUUID():"xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g,f=>{var g=Math.random()*
+16|0;return(f==="x"?g:g&3|8).toString(16)})}();c.send=a=>{if(l===1)a instanceof Blob?a.arrayBuffer().then(f=>{k(f)}):k(a);else if(l===0)if(typeof a==="string")q.push(a);else if(a instanceof ArrayBuffer||ArrayBuffer.isView(a))q.push(h(a));else throw Error("Sending Blob is not supported before the connection is open.");else console.debug("WebSocket send called in CLOSING or CLOSED state; ignored.")};c.close=(a=1E3,f="")=>{if(l!==2&&l!==3){l=2;a={type:"close",code:a,reason:f,wasClean:a===1E3};var g;
+(g=t)==null||g.postMessage(a)}};Promise.resolve().then(()=>p(d));return c}A(B,EventTarget);var C=document.currentScript,D=C==null?void 0:C.getAttribute("ws-interception-config");if(!D)throw Error("WebSocket Interceptor: Missing ws-interception-config attribute in the script tag.");var E=JSON.parse(D);if(!E.parentOrigin||typeof E.parentOrigin!=="string")throw Error("WebSocket Interceptor: Invalid parentOrigin in ws-interception-config");
+(function(b){var d=Object.getOwnPropertyDescriptor(window,"WebSocket");if(!d||d.writable||d.configurable)d=Object.assign(function(e,h){try{let k=(new URL(e)).hostname;if(b.proxiedDomains.some(m=>k===m||k.endsWith(`.${m}`)))return new B(e,h,b.parentOrigin)}catch(k){throw window.parent.postMessage({type:"websocket_blocked",url:e,reason:"blocked_invalid_url"},b.parentOrigin),new DOMException(`WebSocket connection to '${e}' is not allowed in Canvas.`,"SecurityError");}window.parent.postMessage({type:"websocket_blocked",
+url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMException(`WebSocket connection to '${e}' is not allowed in Canvas.`,"SecurityError");},{CONNECTING:0,OPEN:1,CLOSING:2,CLOSED:3}),Object.defineProperty(window,"WebSocket",{value:d,writable:!1,configurable:!1})})({proxiedDomains:E.proxiedDomains||[],parentOrigin:E.parentOrigin});}).call(this);
+</script><script data-bard-client-injected="true">((function(modelInformation) {
+  const originalFetch = window.fetch;
+  // TODO: b/421908508 - Move these out of the script and match all generative AI model calls.
+  let googleLlmBaseApiUrls = [
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.textModelName + ':streamGenerateContent',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.textModelName + ':generateContent',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.imageModelName + ':predict',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.imageModelName + ':predictLongRunning',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.imageEditModelName + ':generateContent',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.imageTransformModelName + ':generateContent',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.videoModelName + ':predict',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.videoModelName + ':predictLongRunning',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.ttsModelName + ':generateContent',
+  ];
+  modelInformation.deprecatedTextModelNames.forEach((modelName) => {
+    googleLlmBaseApiUrls.push(
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':streamGenerateContent',
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':generateContent',
+    );
+  });
+  modelInformation.deprecatedImageModelNames.forEach((modelName) => {
+    googleLlmBaseApiUrls.push(
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':predict',
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':predictLongRunning',
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':generateContent',
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':streamGenerateContent',
+    );
+  });
+  modelInformation.deprecatedGenerateImageModelNames.forEach((modelName) => {
+    googleLlmBaseApiUrls.push(
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':generateContent',
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':streamGenerateContent',
+    );
+  });
+  modelInformation.deprecatedImageTransformModelNames.forEach((modelName) => {
+    googleLlmBaseApiUrls.push(
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':generateContent',
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':streamGenerateContent',
+    );
+  });
+
+  const pendingFetchResolvers = {};
+  let nextPromiseId = 0;
+
+  function handleStringInput(input, optionsArgument) {
+    const actualUrl = input;
+    const fetchCallArgs = [actualUrl, optionsArgument];
+    const effectiveOptions = optionsArgument || {};
+    const bodyForApiKeyCheck = effectiveOptions.body;
+    const bodyForPostMessage = effectiveOptions.body;
+    return { actualUrl, fetchCallArgs, effectiveOptions, bodyForApiKeyCheck, bodyForPostMessage };
+  }
+
+  function handleRequestInput(input, optionsArgument) {
+    const actualUrl = input.url;
+    const fetchCallArgs = [input, optionsArgument];
+    const effectiveOptions = { method: input.method, headers: new Headers(input.headers) };
+    let bodyForApiKeyCheck;
+    let bodyForPostMessage;
+
+    if (optionsArgument) {
+      if (optionsArgument.method) effectiveOptions.method = optionsArgument.method;
+      if (optionsArgument.headers) effectiveOptions.headers = new Headers(optionsArgument.headers);
+      if ('body' in optionsArgument) {
+        bodyForApiKeyCheck = optionsArgument.body;
+        bodyForPostMessage = optionsArgument.body;
+      } else {
+        bodyForApiKeyCheck = undefined;
+        bodyForPostMessage = input.body;
+      }
+    } else {
+      bodyForApiKeyCheck = undefined;
+      bodyForPostMessage = input.body;
+    }
+    return { actualUrl, fetchCallArgs, effectiveOptions, bodyForApiKeyCheck, bodyForPostMessage };
+  }
+
+  window.fetch = function(input, optionsArgument) {
+    let actualUrl;
+    let fetchCallArgs;
+    let effectiveOptions = {};
+    let bodyForApiKeyCheck;
+    let bodyForPostMessage;
+
+    if (typeof input === 'string') {
+      ({actualUrl, fetchCallArgs, effectiveOptions, bodyForApiKeyCheck, bodyForPostMessage} = handleStringInput(input, optionsArgument));
+    } else if (input instanceof Request) {
+      ({actualUrl, fetchCallArgs, effectiveOptions, bodyForApiKeyCheck, bodyForPostMessage} = handleRequestInput(input, optionsArgument));
+    } else {
+      return originalFetch.apply(window, [input, optionsArgument]);
+    }
+
+    effectiveOptions.method = effectiveOptions.method || 'GET';
+    if (!effectiveOptions.headers) {
+      effectiveOptions.headers = new Headers();
+    }
+
+
+    if (typeof actualUrl === 'string' && googleLlmBaseApiUrls.some((url) => actualUrl.startsWith(url))) {
+      let apiKeyIsNull = true;
+
+      const regex = new RegExp("models/([^:]+)");
+      const modelNameMatch = actualUrl.match(regex);
+      const modelName = modelNameMatch ? modelNameMatch[1] : 'unspecified';
+
+
+      try {
+        const urlObject = new URL(actualUrl);  // Use URL object for robust parsing
+        const apiKeyParam = urlObject.searchParams.get('key');
+        if (apiKeyParam) {
+          apiKeyIsNull = false;
+        }
+      } catch (e) {
+        // Continue checks even if URL parsing fails
+      }
+
+      if (apiKeyIsNull && effectiveOptions.headers) {
+        const h = new Headers(effectiveOptions.headers);
+        const apiKeyHeaderValue = h.get('X-API-Key') || h.get('x-api-key');
+        if (apiKeyHeaderValue) {
+          apiKeyIsNull = false;
+          return originalFetch.apply(window, fetchCallArgs);
+        }
+      }
+
+      if (apiKeyIsNull && effectiveOptions.method && ['POST', 'PUT', 'PATCH'].includes(effectiveOptions.method.toUpperCase()) && typeof bodyForApiKeyCheck === 'string') {
+        try {
+          const bodyData = JSON.parse(bodyForApiKeyCheck);
+          if (bodyData && bodyData.apiKey) {
+            apiKeyIsNull = false;
+            return originalFetch.apply(window, fetchCallArgs);
+          }
+        } catch (e) {
+          // Ignore JSON parsing errors
+        }
+      }
+
+      if(apiKeyIsNull) {
+        const promiseId = nextPromiseId++;
+        const promise = new Promise((resolve) => {
+          pendingFetchResolvers[promiseId] = (resolvedResponse) => {
+            delete pendingFetchResolvers[promiseId];
+            resolve(resolvedResponse);
+          };
+        });
+
+        let serializedBodyForPostMessage;
+        if (typeof bodyForPostMessage === 'string' || bodyForPostMessage == null) {
+            serializedBodyForPostMessage = bodyForPostMessage;
+        } else if (bodyForPostMessage instanceof ReadableStream) {
+            serializedBodyForPostMessage = null;
+        } else {
+            try {
+                serializedBodyForPostMessage = JSON.stringify(bodyForPostMessage);
+            } catch (e) {
+                serializedBodyForPostMessage = null;
+            }
+        }
+
+        const messageOptions = {
+            method: effectiveOptions.method,
+            headers: Object.fromEntries(new Headers(effectiveOptions.headers).entries()),
+            body: serializedBodyForPostMessage
+        };
+
+        window.parent.postMessage({
+          type: 'requestFetch',
+          url: actualUrl,
+          modelName: modelName,
+          options: messageOptions,
+          promiseId: promiseId,
+        }, '*');
+
+        return promise;
+      }
+      return originalFetch.apply(window, fetchCallArgs);
+    }
+    return originalFetch.apply(window, fetchCallArgs);
+  };
+
+  window.addEventListener('message', function(event) {
+    if (event.data && event.data.type === 'resolveFetch') {
+      const { promiseId, response } = event.data;
+      if (pendingFetchResolvers[promiseId]) {
+        try {
+          const reconstructedResponse = new Response(response.body, {
+            status: response.status,
+            statusText: response.statusText,
+            headers: new Headers(response.headers),
+          });
+          pendingFetchResolvers[promiseId](reconstructedResponse);
+        } catch (error) {
+          pendingFetchResolvers[promiseId](new Response(null, { status: 500, statusText: "Interceptor Response Reconstruction Error" }));
+        }
+      }
+    }
+  });
+
+}))({"textModelName":"gemini-3.5-flash-lite","imageModelName":"imagen-4.0-generate-001","imageEditModelName":"gemini-3.1-flash-image","imageTransformModelName":"gemini-3-pro-image","videoModelName":"veo-2.0-generate-001","ttsModelName":"gemini-2.5-flash-preview-tts","deprecatedTextModelNames":["gemini-2.0-flash","gemini-2.5-flash","gemini-2.5-flash-preview-04-17","gemini-2.5-flash-preview-05-20","gemini-2.5-flash-preview-09-2025","gemini-3-flash-preview","gemini-3.8-flash"],"deprecatedImageModelNames":["imagen-3.0-generate-001","imagen-3.0-generate-002"],"deprecatedGenerateImageModelNames":["gemini-2.5-flash-image-preview","gemini-2.5-flash-image","gemini-3.1-flash-image-preview"],"deprecatedImageTransformModelNames":["gemini-3-pro-image-preview-11-2025"]})</script><script data-bard-client-injected="true">(function() {
+  const OVERLAY_SELECTOR =
+    'dialog[open], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [role="combobox"]';
+
+  function isVisibleOverlay(element) {
+    if (element.closest('[hidden], [aria-hidden="true"], [inert]')) {
+      return false;
+    }
+    if (window.getComputedStyle(element).visibility === 'hidden') {
+      return false;
+    }
+    for (let cur = element; cur; cur = cur.parentElement) {
+      if (window.getComputedStyle(cur).display === 'none') {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function hasOpenOverlay() {
+    const candidates = document.querySelectorAll(OVERLAY_SELECTOR);
+    for (let i = 0; i < candidates.length; i++) {
+      if (isVisibleOverlay(candidates[i])) {
+        return true;
+      }
+    }
+    try {
+      if (document.querySelector('[popover]:popover-open')) {
+        return true;
+      }
+    } catch (e) {
+      // Ignore engines that do not support :popover-open.
+    }
+    return false;
+  }
+
+  function isNonEmptySearchInput(target) {
+    return (
+      Boolean(target) &&
+      target.tagName === 'INPUT' &&
+      typeof target.type === 'string' &&
+      target.type.toLowerCase() === 'search' &&
+      typeof target.value === 'string' &&
+      target.value.length > 0
+    );
+  }
+
+  function shouldIgnoreEscape(event) {
+    return (
+      event.key !== 'Escape' ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      event.isComposing ||
+      event.repeat ||
+      event.keyCode === 229 ||
+      isNonEmptySearchInput(event.target)
+    );
+  }
+
+  let shouldIgnoreCaptureState = false;
+
+  window.addEventListener(
+    'keydown',
+    function(event) {
+      if (event.key === 'Escape') {
+        shouldIgnoreCaptureState =
+          hasOpenOverlay() || isNonEmptySearchInput(event.target);
+      }
+    },
+    {capture: true},
+  );
+
+  window.addEventListener('keydown', function(event) {
+    if (
+      shouldIgnoreEscape(event) ||
+      event.defaultPrevented ||
+      shouldIgnoreCaptureState
+    ) {
+      return;
+    }
+    const wasBlockedOnCapture = shouldIgnoreCaptureState;
+    queueMicrotask(function() {
+      if (event.defaultPrevented || wasBlockedOnCapture) {
+        return;
+      }
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({'type': 'escapeKey'}, '*');
+      }
+    });
+  });
+})();</script><script data-bard-client-injected="true">(function() {
+  function normalizeSlug(str) {
+    try {
+      return str
+        .trim()
+        .toLowerCase()
+        .replace(/[^p{L}p{N}s_-]/gu, '')
+        .replace(/s+/g, '-');
+    } catch (e) {
+      return str
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9s_-]/g, '')
+        .replace(/s+/g, '-');
+    }
+  }
+
+  function findTargetElement(hash) {
+    if (!hash || hash === '#') {
+      return null;
+    }
+    const rawId = hash.startsWith('#') ? hash.slice(1) : hash;
+    let decodedId = rawId;
+    try {
+      decodedId = decodeURIComponent(rawId);
+    } catch (e) {
+      // Ignore URI malformed errors.
+    }
+
+    // 1. Direct ID match (raw and decoded).
+    let target = document.getElementById(rawId) || document.getElementById(decodedId);
+    if (target) {
+      return target;
+    }
+
+    // 2. Name attribute match (<a name="...">).
+    try {
+      if (typeof CSS !== 'undefined' && CSS.escape) {
+        target =
+          document.querySelector('[name="' + CSS.escape(rawId) + '"]') ||
+          document.querySelector('[name="' + CSS.escape(decodedId) + '"]');
+      } else {
+        const namedElements = document.getElementsByName(rawId);
+        if (namedElements && namedElements.length > 0) {
+          return namedElements[0];
+        }
+      }
+    } catch (e) {
+      // Ignore querySelector syntax errors.
+    }
+    if (target) {
+      return target;
+    }
+
+    // 3. Match heading text by slug (for Markdown TOCs where headings lack explicit IDs).
+    const targetSlug = normalizeSlug(decodedId);
+    if (targetSlug) {
+      for (const heading of document.querySelectorAll('h1, h2, h3, h4, h5, h6')) {
+        if (normalizeSlug(heading.textContent || '') === targetSlug) {
+          return heading;
+        }
+      }
+    }
+
+    return null;
+  }
+
+  document.addEventListener('click', function(event) {
+    const target = event.target;
+    const anchor = target && typeof target.closest === 'function' ? target.closest('a') : null;
+    if (!anchor) {
+      return;
+    }
+
+    const href = anchor.getAttribute('href');
+    if (
+      !href ||
+      href.trim().toLowerCase().startsWith('javascript:') ||
+      anchor.hasAttribute('download')
+    ) {
+      return;
+    }
+
+    // Check if the link is an in-page hash / anchor link.
+    if (href.startsWith('#')) {
+      event.preventDefault();
+      const targetElement = findTargetElement(href);
+      if (targetElement) {
+        targetElement.scrollIntoView({behavior: 'smooth', block: 'start'});
+      }
+      return;
+    }
+
+    // Check if the URL has the same origin/pathname but with a hash.
+    try {
+      const url = new URL(anchor.href, window.location.href);
+      if (
+        url.hash &&
+        url.origin === window.location.origin &&
+        url.pathname === window.location.pathname
+      ) {
+        event.preventDefault();
+        const targetElement = findTargetElement(url.hash);
+        if (targetElement) {
+          targetElement.scrollIntoView({behavior: 'smooth', block: 'start'});
+        }
+        return;
+      }
+    } catch (e) {
+      // Fall through if URL parsing fails.
+    }
+
+    // For all external or full navigation links, prevent iframe-level navigation
+    // (which breaks in AGSA WebView or sandboxed iframes) and ensure they open
+    // safely in a new tab/window.
+    if (anchor.target !== '_blank') {
+      event.preventDefault();
+      window.open(anchor.href, '_blank', 'noopener,noreferrer');
+    }
+  }, {capture: true});
+})();</script><script data-bard-client-injected="true">(function(){'use strict';function a(){window.parent.postMessage({type:"interaction"},"*")}window.addEventListener("click",a,{capture:!0,passive:!0});window.addEventListener("touchstart",a,{capture:!0,passive:!0});window.addEventListener("keydown",a,{capture:!0,passive:!0});}).call(this);
+</script><script data-bard-client-injected="true">(function() {
+  const originalConsoleLog = console.log;
+  const originalConsoleError = console.error;
+
+    /**
+   * Normalizes an error event or a promise rejection reason into a structured error object.
+   * @param {*} errorEventOrReason The error object or reason.
+   * @return {object} Structured error data { message, name, stack }.
+   */
+  function getErrorObject(errorEventOrReason) {
+    if (errorEventOrReason instanceof Error) {
+      return {
+        message: errorEventOrReason.message,
+        name: errorEventOrReason.name,
+        stack: errorEventOrReason.stack,
+      };
+    }
+    // Fallback for non-Error objects.
+    try {
+      return {
+        message: JSON.stringify(errorEventOrReason),
+        name: 'UnknownErrorType',
+        stack: null,
+      };
+    } catch (e) {
+      return {
+        message: String(errorEventOrReason),
+        name: 'UnknownErrorTypeNonStringifiable',
+        stack: null,
+      };
+    }
+  }
+
+  /**
+   * Converts an array of arguments (from log/error) into a single string.
+   * Handles Error objects specially to include their message and stack.
+   * @param {Array<*>} args - Arguments passed to console methods.
+   * @return {string} A string representation of the arguments.
+   */
+  function stringifyArgs(args) {
+    return args
+      .map((arg) => {
+        if (arg instanceof Error) {
+          const {message, stack} = arg;
+          return `Error: ${message}${stack ? ('\nStack: ' + stack) : ''}`;
+        }
+        if (typeof arg === 'object' && arg !== null) {
+          try {
+            return JSON.stringify(arg);
+          } catch (error) {
+            return '[Circular Object]';
+          }
+        } else {
+          return String(arg);
+        }
+      })
+      .join(' ');
+  }
+
+  console.log = function(...args) {
+    const logString = stringifyArgs(args);
+    window.parent.postMessage({ type: 'log', message: logString }, '*');
+    originalConsoleLog.apply(console, args);
+  };
+
+  console.error = function(...args) {
+    let errorData;
+    if (args.length > 0 && args[0] instanceof Error) {
+      const err = args[0];
+      // If the first arg is an Error, capture its details.
+      errorData = {
+        type: 'error',
+        source: 'CONSOLE_ERROR',
+        ...getErrorObject(err),
+        rawArgsString: stringifyArgs(args.slice(1)),
+        timestamp: new Date().toISOString(),
+      };
+    } else {
+      // If not an Error object, treat all args as a general error message.
+      errorData = {
+        type: 'error',
+        source: 'CONSOLE_ERROR',
+        message: stringifyArgs(args),
+        name: 'ConsoleLoggedError',
+        stack: null,
+        timestamp: new Date().toISOString(),
+      };
+    }
+    window.parent.postMessage(errorData, '*');
+    originalConsoleError.apply(console, args);
+  };
+
+  // Listen for global unhandled synchronous errors.
+  window.addEventListener('error', function(event) {
+    const errorDetails = event.error ? getErrorObject(event.error) : {
+      message: event.message,
+      name: 'GlobalError',
+      stack: null,
+      filename: event.filename,
+      lineno: event.lineno,
+      colno: event.colno,
+    };
+
+    window.parent.postMessage({
+      type: 'error',
+      source: 'global',
+      ...errorDetails,
+      message: errorDetails.message || event.message,
+      timestamp: new Date().toISOString(),
+    }, '*');
+  });
+
+  // Listen for unhandled promise rejections (asynchronous errors).
+  window.addEventListener('unhandledrejection', function(event) {
+    const errorDetails = getErrorObject(event.reason);
+
+    window.parent.postMessage({
+      type: 'error',
+      source: 'unhandledrejection',
+      ...errorDetails,
+      message: errorDetails.message || 'Unhandled Promise Rejection',
+      timestamp: new Date().toISOString(),
+    }, '*');
+  });
+
+})();</script>
+  
+  <title>Key Largo, Baker's Cay — Dec 20–23</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,600;0,700;1,600&amp;family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;display=swap">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { margin: 0; padding: 0; font-family: 'Plus Jakarta Sans', sans-serif; background: #1E292B; }
+    .slide-container {
+      width: 1280px;
+      height: 720px;
+      margin: 0 auto;
+      overflow: hidden;
+      box-sizing: border-box;
+    }
+    .drop-zone {
+      border: 2px dashed #C8BEB0;
+      border-radius: 16px;
+      background: #F4EFE6;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+    .drop-zone.drag-active {
+      border-color: #D97757;
+      background: #FBECE6;
+    }
+  </style>
+<style>.lms-source-label {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    background-color: #e0e0e0;
+    color: #333;
+    border-radius: 10px;
+    padding: 4px 4px;
+    font-family: sans-serif;
+    font-size: 10px;
+    pointer-events: none;
+    font-weight: 500;
+    box-shadow: 0 4px 8px rgba(0, 0, 0, 0.2), 0 1px 3px rgba(0, 0, 0, 0.1);
+}
+</style><style>.slide-container.slide-attributions .attribution-safe-zone {
+  width: 100%;
+  height: 100%;
+  padding: 60px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  text-align: left;
+  overflow: hidden;
+}
+.slide-container.slide-attributions .attribution-safe-zone .slide-title {
+  text-align: left;
+}
+.slide-container.slide-attributions .attribution-safe-zone .content-area {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  text-align: left;
+  width: 100%;
+}
+.slide-container.slide-attributions .attribution-safe-zone .attribution-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  text-align: left;
+  width: 100%;
+}
+.slide-container.slide-attributions .attribution-safe-zone .attribution-list__item {
+  align-items: center;
+  border-bottom: 1px solid #757575;
+  display: grid;
+  gap: 25px;
+  grid-template-columns: 90px 1fr;
+  padding: 15px 0;
+  margin: 0;
+  text-align: left;
+}
+.slide-container.slide-attributions .attribution-safe-zone .attribution-list__item::before {
+  display: none;
+}
+.slide-container.slide-attributions .attribution-safe-zone .attribution-list__item::after {
+  display: none;
+}
+.slide-container.slide-attributions .attribution-safe-zone .attribution-list__item:last-child {
+  border-bottom: none;
+}
+.slide-container.slide-attributions .attribution-safe-zone .attribution-list__item .attribution__thumbnail {
+  height: 50px;
+  width: 90px;
+}
+.slide-container.slide-attributions .attribution-safe-zone .attribution__thumbnail .attribution__thumbnail__image {
+  border-radius: 8px;
+  height: 100%;
+  object-fit: cover;
+  width: 100%;
+}
+.slide-container.slide-attributions .attribution-safe-zone .attribution__details {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  align-items: flex-start;
+  text-align: left;
+}
+.slide-container.slide-attributions .attribution-safe-zone .attribution__details .attribution__raw-url {
+  color: inherit;
+  font-size: 13px;
+  margin: 0;
+  word-break: break-all;
+  text-align: left;
+}
+.slide-container.slide-attributions .attribution-safe-zone .attribution__details .attribution__title {
+  color: inherit;
+  font-size: 16px;
+  margin: 0;
+  text-align: left;
+}
+.slide-container.slide-attributions .attribution-safe-zone .attribution__details .attribution__title > .attribution__link {
+  color: #4f46e5;
+  text-decoration: none;
+}
+</style><style>/* The container that fills available space and centers the slide. */
+#slideshow-holder {
+    flex-grow: 1;
+    width: 100%;
+    padding: 0.25rem 1rem;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    min-height: 0;
+    overflow: hidden;
+}
+
+/* UI controls should not be text-selectable. */
+#nav-controls.select-none,
+#theme-toggle.select-none {
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+/* The slide canvas, scaled via CSS zoom to fit available space. */
+#slideshow-wrapper {
+    width: 1280px;
+    height: 720px;
+    position: relative;
+    flex-shrink: 0;
+    border-radius: 0.5rem;
+    box-shadow: 0 25px 50px -12px rgb(0 0 0 / 0.25);
+    overflow: hidden;
+}
+
+/* Update slide container styles */
+.slide-container {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    position: absolute;
+    top: 0;
+    left: 0;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.5s ease-in-out;
+}
+
+/* Make the active slide visible */
+.slide-container.active {
+    opacity: 1;
+    pointer-events: auto;
+}
+</style><script src="https://cdn.tailwindcss.com/3.4.17"></script><script>tailwind.config = {
+  darkMode: 'class',
+  corePlugins: {
+    preflight: false,
+  },
+};
+</script><style>*, ::before, ::after {--tw-border-spacing-x: 0;--tw-border-spacing-y: 0;--tw-translate-x: 0;--tw-translate-y: 0;--tw-rotate: 0;--tw-skew-x: 0;--tw-skew-y: 0;--tw-scale-x: 1;--tw-scale-y: 1;--tw-pan-x:  ;--tw-pan-y:  ;--tw-pinch-zoom:  ;--tw-scroll-snap-strictness: proximity;--tw-gradient-from-position:  ;--tw-gradient-via-position:  ;--tw-gradient-to-position:  ;--tw-ordinal:  ;--tw-slashed-zero:  ;--tw-numeric-figure:  ;--tw-numeric-spacing:  ;--tw-numeric-fraction:  ;--tw-ring-inset:  ;--tw-ring-offset-width: 0px;--tw-ring-offset-color: #fff;--tw-ring-color: rgb(59 130 246 / 0.5);--tw-ring-offset-shadow: 0 0 #0000;--tw-ring-shadow: 0 0 #0000;--tw-shadow: 0 0 #0000;--tw-shadow-colored: 0 0 #0000;--tw-blur:  ;--tw-brightness:  ;--tw-contrast:  ;--tw-grayscale:  ;--tw-hue-rotate:  ;--tw-invert:  ;--tw-saturate:  ;--tw-sepia:  ;--tw-drop-shadow:  ;--tw-backdrop-blur:  ;--tw-backdrop-brightness:  ;--tw-backdrop-contrast:  ;--tw-backdrop-grayscale:  ;--tw-backdrop-hue-rotate:  ;--tw-backdrop-invert:  ;--tw-backdrop-opacity:  ;--tw-backdrop-saturate:  ;--tw-backdrop-sepia:  ;--tw-contain-size:  ;--tw-contain-layout:  ;--tw-contain-paint:  ;--tw-contain-style:  
+}::backdrop {--tw-border-spacing-x: 0;--tw-border-spacing-y: 0;--tw-translate-x: 0;--tw-translate-y: 0;--tw-rotate: 0;--tw-skew-x: 0;--tw-skew-y: 0;--tw-scale-x: 1;--tw-scale-y: 1;--tw-pan-x:  ;--tw-pan-y:  ;--tw-pinch-zoom:  ;--tw-scroll-snap-strictness: proximity;--tw-gradient-from-position:  ;--tw-gradient-via-position:  ;--tw-gradient-to-position:  ;--tw-ordinal:  ;--tw-slashed-zero:  ;--tw-numeric-figure:  ;--tw-numeric-spacing:  ;--tw-numeric-fraction:  ;--tw-ring-inset:  ;--tw-ring-offset-width: 0px;--tw-ring-offset-color: #fff;--tw-ring-color: rgb(59 130 246 / 0.5);--tw-ring-offset-shadow: 0 0 #0000;--tw-ring-shadow: 0 0 #0000;--tw-shadow: 0 0 #0000;--tw-shadow-colored: 0 0 #0000;--tw-blur:  ;--tw-brightness:  ;--tw-contrast:  ;--tw-grayscale:  ;--tw-hue-rotate:  ;--tw-invert:  ;--tw-saturate:  ;--tw-sepia:  ;--tw-drop-shadow:  ;--tw-backdrop-blur:  ;--tw-backdrop-brightness:  ;--tw-backdrop-contrast:  ;--tw-backdrop-grayscale:  ;--tw-backdrop-hue-rotate:  ;--tw-backdrop-invert:  ;--tw-backdrop-opacity:  ;--tw-backdrop-saturate:  ;--tw-backdrop-sepia:  ;--tw-contain-size:  ;--tw-contain-layout:  ;--tw-contain-paint:  ;--tw-contain-style:  
+}.z-20 {z-index: 20
+}.flex {display: flex
+}.inline-flex {display: inline-flex
+}.hidden {display: none
+}.h-screen {height: 100vh
+}.h-5 {height: 1.25rem
+}.h-8 {height: 2rem
+}.h-9 {height: 2.25rem
+}.w-5 {width: 1.25rem
+}.w-8 {width: 2rem
+}.w-full {width: 100%
+}.flex-shrink-0 {flex-shrink: 0
+}.cursor-pointer {cursor: pointer
+}.select-none {-webkit-user-select: none;user-select: none
+}.flex-col {flex-direction: column
+}.items-center {align-items: center
+}.justify-center {justify-content: center
+}.justify-between {justify-content: space-between
+}.gap-3 {gap: 0.75rem
+}.overflow-hidden {overflow: hidden
+}.rounded-\[48px\] {border-radius: 48px
+}.rounded-full {border-radius: 9999px
+}.border-none {border-style: none
+}.bg-white {--tw-bg-opacity: 1;background-color: rgb(255 255 255 / var(--tw-bg-opacity, 1))
+}.bg-\[\#FAF9F9\] {--tw-bg-opacity: 1;background-color: rgb(250 249 249 / var(--tw-bg-opacity, 1))
+}.bg-transparent {background-color: transparent
+}.bg-white\/50 {background-color: rgb(255 255 255 / 0.5)
+}.p-0 {padding: 0px
+}.p-1 {padding: 0.25rem
+}.p-2 {padding: 0.5rem
+}.px-8 {padding-left: 2rem;padding-right: 2rem
+}.py-2 {padding-top: 0.5rem;padding-bottom: 0.5rem
+}.font-normal {font-weight: 400
+}.tabular-nums {--tw-numeric-spacing: tabular-nums;font-variant-numeric: var(--tw-ordinal) var(--tw-slashed-zero) var(--tw-numeric-figure) var(--tw-numeric-spacing) var(--tw-numeric-fraction)
+}.leading-\[0\] {line-height: 0
+}.text-black {--tw-text-opacity: 1;color: rgb(0 0 0 / var(--tw-text-opacity, 1))
+}.text-gray-700 {--tw-text-opacity: 1;color: rgb(55 65 81 / var(--tw-text-opacity, 1))
+}.shadow-md {--tw-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);--tw-shadow-colored: 0 4px 6px -1px var(--tw-shadow-color), 0 2px 4px -2px var(--tw-shadow-color);box-shadow: var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)
+}.backdrop-blur-sm {--tw-backdrop-blur: blur(4px);-webkit-backdrop-filter: var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia);backdrop-filter: var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia)
+}.transition-colors {transition-property: color, background-color, border-color, fill, stroke, -webkit-text-decoration-color;transition-property: color, background-color, border-color, text-decoration-color, fill, stroke;transition-property: color, background-color, border-color, text-decoration-color, fill, stroke, -webkit-text-decoration-color;transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);transition-duration: 150ms
+}.transition-all {transition-property: all;transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);transition-duration: 150ms
+}.duration-300 {transition-duration: 300ms
+}.hover\:text-black:hover {--tw-text-opacity: 1;color: rgb(0 0 0 / var(--tw-text-opacity, 1))
+}.disabled\:cursor-not-allowed:disabled {cursor: not-allowed
+}.disabled\:opacity-30:disabled {opacity: 0.3
+}.dark\:bg-\[\#1f1f1f\]:is(.dark *) {--tw-bg-opacity: 1;background-color: rgb(31 31 31 / var(--tw-bg-opacity, 1))
+}.dark\:bg-gray-800:is(.dark *) {--tw-bg-opacity: 1;background-color: rgb(31 41 55 / var(--tw-bg-opacity, 1))
+}.dark\:bg-gray-800\/50:is(.dark *) {background-color: rgb(31 41 55 / 0.5)
+}.dark\:text-gray-200:is(.dark *) {--tw-text-opacity: 1;color: rgb(229 231 235 / var(--tw-text-opacity, 1))
+}.dark\:text-gray-300:is(.dark *) {--tw-text-opacity: 1;color: rgb(209 213 219 / var(--tw-text-opacity, 1))
+}.dark\:hover\:text-white:hover:is(.dark *) {--tw-text-opacity: 1;color: rgb(255 255 255 / var(--tw-text-opacity, 1))
+}</style></head>
+<body class="bg-white dark:bg-[#1f1f1f] flex flex-col h-screen transition-colors duration-300 gap-3">
+
+  <!-- SLIDE 1: Title Slide (Dark Ground) -->
+  
+
+  <!-- SLIDE 2: Trip Overview (Stat Row) -->
+  
+
+  <!-- SLIDE 3: Section Divider — Day 1 -->
+  
+
+  <!-- SLIDE 4: Bold Item 1 — Flight CLE to FLL -->
+  
+
+  <!-- SLIDE 5: Bold Item 2 — Cooper's Hawk Dania Beach -->
+  
+
+  <!-- SLIDE 6: Bold Item 3 — Lunch at Dry Rocks -->
+  
+
+  <!-- SLIDE 7: Bold Item 4 — Sunset at Hammock Beach (Sanitized: no proposal details) -->
+  
+
+  <!-- SLIDE 8: Bold Item 5 — Dinner at Calusa & Nightcap -->
+  
+
+  <!-- SLIDE 9: Section Divider — Day 2 -->
+  
+
+  <!-- SLIDE 10: Bold Item 6 — Kayak Through Mangroves -->
+  
+
+  <!-- SLIDE 11: Bold Item 7 — Adults-Only Pool Recharge -->
+  
+
+  <!-- SLIDE 12: Bold Item 8 — Morada Bay Beach Café -->
+  
+
+  <!-- SLIDE 13: Bold Item 9 — Chef Michael's -->
+  
+
+  <!-- SLIDE 14: Bold Item 10 — Snook's Grand Tiki Bar -->
+  
+
+  <!-- SLIDE 15: Section Divider — Day 3 -->
+  
+
+  <!-- SLIDE 16: Bold Item 11 — Mangrove Mike's Café -->
+  
+
+  <!-- SLIDE 17: Bold Item 12 — Morning Reef Snorkel Tour at John Pennekamp -->
+  
+
+  <!-- SLIDE 18: Bold Item 13 — Lunch at Sol by the Sea -->
+  
+
+  <!-- SLIDE 19: Bold Item 14 — Dinner at Marker 88 -->
+  
+
+  <!-- SLIDE 20: Bold Item 15 — Nightcap at Pierre's Lounge -->
+  
+
+  <!-- SLIDE 21: Section Divider — Day 4 -->
+  
+
+  <!-- SLIDE 22: Bold Item 16 — Key Largo Conch House -->
+  
+
+  <!-- SLIDE 23: Bold Item 17 — Final Hammock Beach & Paddleboards -->
+  
+
+  <!-- SLIDE 24: Bold Item 18 — Return Drive, Dinner & Flight Home -->
+  
+
+  <!-- SLIDE 25: Closing Slide (Dark Ground) -->
+  
+
+  <!-- Hidden file inputs + Baked-in Audio Bar -->
+  <input type="file" id="image-picker-input" accept="image/*" style="display:none;">
+  <input type="file" id="audio-picker-input" accept="audio/mp3,audio/mpeg,video/mp4,audio/mp4,audio/*" style="display:none;">
+  <audio id="deck-audio-player" loop="" style="display:none;"></audio>
+
+  <div id="audio-control-dock" style="position:fixed;bottom:18px;left:24px;z-index:9999;display:flex;align-items:center;gap:10px;
+           background:rgba(19,42,46,0.92);color:#FAF8F5;padding:10px 16px;border-radius:999px;
+           border:1px solid rgba(217,119,87,0.5);box-shadow:0 8px 24px rgba(0,0,0,0.28);font-family:'Plus Jakarta Sans',sans-serif;">
+    <button type="button" id="audio-import-btn" style="background:#D97757;color:#FAF8F5;border:none;border-radius:999px;padding:7px 14px;
+             font-size:14px;font-weight:600;cursor:pointer;display:flex;align-items:center;gap:8px;">
+      <i class="fa-solid fa-music"></i>
+      <span>Import MP3 / MP4</span>
+    </button>
+    <button type="button" id="audio-play-btn" style="display:none;background:#1B6B72;color:#FAF8F5;border:none;border-radius:999px;padding:7px 14px;
+             font-size:14px;font-weight:600;cursor:pointer;align-items:center;gap:8px;">
+      <i class="fa-solid fa-play"></i>
+      <span id="audio-play-label">Play</span>
+    </button>
+    <span id="audio-track-name" style="font-size:14px;color:#CBD5D1;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>
+  </div>
+
+  <script>
+    (function () {
+      const imageInput = document.getElementById('image-picker-input');
+      let activeDropZone = null;
+
+      function applyImageToZone(zone, file) {
+        if (!file || !file.type.startsWith('image/')) return;
+        const reader = new FileReader();
+        reader.onload = function (e) {
+          let img = zone.querySelector('img');
+          if (!img) {
+            img = document.createElement('img');
+            img.style.width = '100%';
+            img.style.height = '100%';
+            img.style.objectFit = 'cover';
+            zone.innerHTML = '';
+            zone.appendChild(img);
+          }
+          img.src = e.target.result;
+          img.alt = file.name;
+        };
+        reader.readAsDataURL(file);
+      }
+
+      document.querySelectorAll('.drop-zone').forEach(function (zone) {
+        zone.title = 'Click or drag & drop an image to replace';
+        zone.addEventListener('click', function () {
+          activeDropZone = zone;
+          imageInput.value = '';
+          imageInput.click();
+        });
+        zone.addEventListener('dragover', function (e) {
+          e.preventDefault();
+          zone.classList.add('drag-active');
+        });
+        zone.addEventListener('dragleave', function () {
+          zone.classList.remove('drag-active');
+        });
+        zone.addEventListener('drop', function (e) {
+          e.preventDefault();
+          zone.classList.remove('drag-active');
+          if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) {
+            applyImageToZone(zone, e.dataTransfer.files[0]);
+          }
+        });
+      });
+
+      imageInput.addEventListener('change', function () {
+        if (activeDropZone && imageInput.files && imageInput.files[0]) {
+          applyImageToZone(activeDropZone, imageInput.files[0]);
+        }
+      });
+
+      const audioInput = document.getElementById('audio-picker-input');
+      const audioPlayer = document.getElementById('deck-audio-player');
+      const importBtn = document.getElementById('audio-import-btn');
+      const playBtn = document.getElementById('audio-play-btn');
+      const playLabel = document.getElementById('audio-play-label');
+      const trackName = document.getElementById('audio-track-name');
+
+      // Default soundtrack baked in from assets/ (Import MP3 / MP4 still overrides it)
+      const DEFAULT_TRACK = '../assets/01 - Florida Keys Soundtrack.m4a';
+      audioPlayer.src = DEFAULT_TRACK;
+      audioPlayer.preload = 'auto';
+      trackName.textContent = '01 - Florida Keys Soundtrack.m4a';
+      playBtn.style.display = 'flex';
+
+      importBtn.addEventListener('click', function () {
+        audioInput.value = '';
+        audioInput.click();
+      });
+
+      audioInput.addEventListener('change', function () {
+        const file = audioInput.files && audioInput.files[0];
+        if (!file) return;
+        const url = URL.createObjectURL(file);
+        audioPlayer.src = url;
+        trackName.textContent = file.name;
+        playBtn.style.display = 'flex';
+        audioPlayer.play().then(function () {
+          playBtn.querySelector('i').className = 'fa-solid fa-pause';
+          playLabel.textContent = 'Pause';
+        }).catch(function () {
+          playBtn.querySelector('i').className = 'fa-solid fa-play';
+          playLabel.textContent = 'Play';
+        });
+      });
+
+      playBtn.addEventListener('click', function () {
+        if (audioPlayer.paused) {
+          audioPlayer.play();
+          playBtn.querySelector('i').className = 'fa-solid fa-pause';
+          playLabel.textContent = 'Pause';
+        } else {
+          audioPlayer.pause();
+          playBtn.querySelector('i').className = 'fa-solid fa-play';
+          playLabel.textContent = 'Play';
+        }
+      });
+    })();
+  </script>
+
+
+
+<div id="nav-controls" class="select-none flex-shrink-0 w-full flex items-center justify-between py-2 px-8">
+    <div class="inline-flex items-center h-9 bg-[#FAF9F9] dark:bg-gray-800 rounded-[48px] p-1 gap-3 overflow-hidden">
+        <button id="prev-slide" class="flex items-center justify-center h-8 w-8 text-black dark:text-gray-200 disabled:opacity-30 disabled:cursor-not-allowed border-none bg-transparent p-0 leading-[0] cursor-pointer transition-colors overflow-hidden" disabled="">
+            <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"></path></svg>
+        </button>
+        <span id="slide-counter" data-format="compact" class="font-normal text-black dark:text-gray-200 tabular-nums select-none" style="font-size:15px;line-height:20px;">1 of 28</span>
+        <button id="next-slide" class="flex items-center justify-center h-8 w-8 text-black dark:text-gray-200 disabled:opacity-30 disabled:cursor-not-allowed border-none bg-transparent p-0 leading-[0] cursor-pointer transition-colors overflow-hidden">
+            <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"></path></svg>
+        </button>
+    </div>
+    <button id="theme-toggle" class="select-none bg-white/50 dark:bg-gray-800/50 backdrop-blur-sm p-2 rounded-full shadow-md text-gray-700 dark:text-gray-300 hover:text-black dark:hover:text-white transition-all duration-300 z-20 border-none leading-[0] cursor-pointer">
+        <svg id="theme-toggle-dark-icon" class="w-5 h-5 hidden" fill="currentColor" viewBox="0 0 20 20"><path d="M17.293 13.293A8 8 0 016.707 2.707a8.001 8.001 0 1010.586 10.586z"></path></svg>
+        <svg id="theme-toggle-light-icon" class="w-5 h-5" fill="currentColor" viewBox="0 -960 960 960"><path d="M480-280q-83 0-141.5-58.5T280-480q0-83 58.5-141.5T480-680q83 0 141.5 58.5T680-480q0 83-58.5 141.5T480-280ZM200-440H40v-80h160v80Zm720 0H760v-80h160v80ZM440-760v-160h80v160h-80Zm0 720v-160h80v160h-80ZM256-650l-101-97 57-59 96 100-52 56Zm492 496-97-101 53-55 101 97-57 59Zm-98-550 97-101 59 57-100 96-56-52ZM154-212l101-97 55 53-97 101-59-57Z"></path></svg>
+    </button>
+</div>
+
+<div id="slideshow-holder"><div id="slideshow-wrapper" style="zoom: 0.633333;"><div class="slide-container active" id="slide1" style="width:1280px;height:720px;margin:0 auto;padding:64px;box-sizing:border-box;
+           overflow:hidden;background:#132A2E;display:flex;align-items:center;gap:48px;">
+    <div style="flex:1 1 52%;display:flex;flex-direction:column;justify-content:center;">
+      <p contenteditable="true" style="font-size:15px;font-weight:600;color:#D97757;letter-spacing:0.12em;text-transform:uppercase;margin:0 0 18px 0;">
+        Florida Keys Getaway
+      </p>
+      <h1 contenteditable="true" style="font-family:'Cormorant Garamond',serif;font-size:66px;font-weight:700;color:#FAF8F5;
+               margin:0;line-height:1.08;">
+        Key Largo at Baker’s Cay
+      </h1>
+      <p contenteditable="true" style="font-size:22px;font-weight:400;color:#CBD5D1;margin:22px 0 0 0;line-height:1.4;">
+        December 20–23 • Four Days of Sun, Saltwater &amp; Coastal Dining
+      </p>
+      <div style="width:64px;height:3px;background:#D97757;margin:32px 0 0 0;"></div>
+    </div>
+    <div class="drop-zone" data-slot="cover" style="flex:1 1 48%;height:560px;border-color:#2D4F56;background:#1A373C;">
+      <img src="https://images.trvl-media.com/lodging/75000000/74510000/74501700/74501641/47c4b7e4.jpg?impolicy=resizecrop&amp;rw=575&amp;rh=575&amp;ra=fill" alt="Key Largo tropical resort sunset over palm trees and calm bay waters" style="width:100%;height:100%;object-fit:cover;">
+    </div>
+  </div><div class="slide-container" id="slide2" style="width:1280px;height:720px;margin:0 auto;padding:56px 64px;box-sizing:border-box;
+           overflow:hidden;background:#FAF8F5;display:flex;flex-direction:column;">
+    <p contenteditable="true" style="font-size:14px;font-weight:700;color:#1B6B72;letter-spacing:0.1em;text-transform:uppercase;margin:0 0 8px 0;">
+      Trip Snapshot
+    </p>
+    <h2 contenteditable="true" style="font-family:'Cormorant Garamond',serif;font-size:44px;font-weight:700;color:#1E292B;margin:0 0 24px 0;line-height:1.15;">
+      Four Days in the Upper Keys
+    </h2>
+    <div style="flex-grow:1;display:flex;align-items:center;justify-content:space-between;gap:32px;">
+      <div style="flex:1 1 0;border-left:3px solid #D97757;padding-left:24px;">
+        <p contenteditable="true" style="font-family:'Cormorant Garamond',serif;font-size:64px;font-weight:700;color:#1B6B72;margin:0;line-height:1;">
+          4 Days
+        </p>
+        <p contenteditable="true" style="font-size:19px;color:#4B5B5E;margin:12px 0 0 0;">
+          Baker’s Cay Resort sanctuary
+        </p>
+      </div>
+      <div style="flex:1 1 0;border-left:3px solid #D97757;padding-left:24px;">
+        <p contenteditable="true" style="font-family:'Cormorant Garamond',serif;font-size:64px;font-weight:700;color:#1B6B72;margin:0;line-height:1;">
+          17:36
+        </p>
+        <p contenteditable="true" style="font-size:19px;color:#4B5B5E;margin:12px 0 0 0;">
+          Golden Florida Bay sunsets
+        </p>
+      </div>
+      <div style="flex:1 1 0;border-left:3px solid #D97757;padding-left:24px;">
+        <p contenteditable="true" style="font-family:'Cormorant Garamond',serif;font-size:64px;font-weight:700;color:#1B6B72;margin:0;line-height:1;">
+          2 Tours
+        </p>
+        <p contenteditable="true" style="font-size:19px;color:#4B5B5E;margin:12px 0 0 0;">
+          Mangrove kayaks &amp; coral reefs
+        </p>
+      </div>
+      <div style="flex:1 1 0;border-left:3px solid #D97757;padding-left:24px;">
+        <p contenteditable="true" style="font-family:'Cormorant Garamond',serif;font-size:64px;font-weight:700;color:#1B6B72;margin:0;line-height:1;">
+          8 Spots
+        </p>
+        <p contenteditable="true" style="font-size:19px;color:#4B5B5E;margin:12px 0 0 0;">
+          Curated Keys dining &amp; lounges
+        </p>
+      </div>
+    </div>
+  </div><div class="slide-container" id="slide3" style="width:1280px;height:720px;margin:0 auto;padding:64px;box-sizing:border-box;
+           overflow:hidden;background:#F2ECE4;display:flex;flex-direction:column;justify-content:center;">
+    <div style="width:56px;height:4px;background:#D97757;margin:0 0 24px 0;"></div>
+    <p contenteditable="true" style="font-size:16px;font-weight:700;color:#1B6B72;letter-spacing:0.12em;text-transform:uppercase;margin:0 0 12px 0;">
+      Saturday, December 20
+    </p>
+    <h2 contenteditable="true" style="font-family:'Cormorant Garamond',serif;font-size:58px;font-weight:700;color:#1E292B;margin:0;line-height:1.12;">
+      Arrival, Golden Hour &amp; Calusa
+    </h2>
+  </div><div class="slide-container" id="slide4" style="width:1280px;height:720px;margin:0 auto;padding:56px 64px;box-sizing:border-box;
+           overflow:hidden;background:#FAF8F5;display:flex;flex-direction:column;">
+    <p contenteditable="true" style="font-size:14px;font-weight:700;color:#1B6B72;letter-spacing:0.1em;text-transform:uppercase;margin:0 0 8px 0;">
+      Dec 20 • 08:00 – 10:55
+    </p>
+    <h2 contenteditable="true" style="font-family:'Cormorant Garamond',serif;font-size:44px;font-weight:700;color:#1E292B;margin:0 0 28px 0;line-height:1.15;">
+      Morning Flight: CLE to FLL
+    </h2>
+    <div style="flex-grow:1;display:flex;align-items:center;gap:48px;">
+      <div class="drop-zone" data-slot="flight-cle-fll" style="flex:1 1 56%;height:460px;">
+        <img src="https://images.squarespace-cdn.com/content/v1/651c29280f96e304419a4444/b24292c5-1656-49d3-90f7-dcea51c23945/Aerial-view-of-Southwest-Florida-coastline-from-a-Suncoast-Biplanes-scenic-flight-over-Punta-Gorda-and-Venice.jpeg" alt="Airplane flying over Florida coastline turquoise ocean" style="width:100%;height:100%;object-fit:cover;">
+      </div>
+      <div style="flex:1 1 44%;display:flex;flex-direction:column;gap:20px;">
+        <div style="background:#FFFFFF;border-radius:14px;padding:26px 28px;border:1px solid #E5DFD5;">
+          <p contenteditable="true" style="font-size:15px;font-weight:700;color:#D97757;margin:0 0 6px 0;">DEPARTURE &amp; ARRIVAL</p>
+          <h3 contenteditable="true" style="font-size:24px;font-weight:700;color:#1E292B;margin:0 0 8px 0;">Wheels Up at 08:00</h3>
+          <p contenteditable="true" style="font-size:18px;color:#4B5B5E;margin:0;">Touch down in Fort Lauderdale at 10:55.</p>
+        </div>
+        <div style="background:#FFFFFF;border-radius:14px;padding:26px 28px;border:1px solid #E5DFD5;">
+          <p contenteditable="true" style="font-size:15px;font-weight:700;color:#1B6B72;margin:0 0 6px 0;">NEXT STEP</p>
+          <h3 contenteditable="true" style="font-size:24px;font-weight:700;color:#1E292B;margin:0 0 8px 0;">Rental Car Pickup</h3>
+          <p contenteditable="true" style="font-size:18px;color:#4B5B5E;margin:0;">Head straight south toward the Keys.</p>
+        </div>
+      </div>
+    </div>
+  </div><div class="slide-container" id="slide5" style="width:1280px;height:720px;margin:0 auto;padding:56px 64px;box-sizing:border-box;
+           overflow:hidden;background:#FAF8F5;display:flex;flex-direction:column;">
+    <p contenteditable="true" style="font-size:14px;font-weight:700;color:#1B6B72;letter-spacing:0.1em;text-transform:uppercase;margin:0 0 8px 0;">
+      Dec 20 • 11:00
+    </p>
+    <h2 contenteditable="true" style="font-family:'Cormorant Garamond',serif;font-size:44px;font-weight:700;color:#1E292B;margin:0 0 28px 0;line-height:1.15;">
+      Cooper’s Hawk Wine Pickup
+    </h2>
+    <div style="flex-grow:1;display:flex;align-items:center;gap:48px;">
+      <div style="flex:1 1 44%;display:flex;flex-direction:column;gap:20px;">
+        <div style="background:#FFFFFF;border-radius:14px;padding:26px 28px;border:1px solid #E5DFD5;">
+          <p contenteditable="true" style="font-size:15px;font-weight:700;color:#D97757;margin:0 0 6px 0;">DANIA BEACH STOP</p>
+          <h3 contenteditable="true" style="font-size:24px;font-weight:700;color:#1E292B;margin:0 0 8px 0;">5 Minutes From FLL</h3>
+          <p contenteditable="true" style="font-size:18px;color:#4B5B5E;margin:0;">Quick stop right as doors open at 11:00.</p>
+        </div>
+        <div style="background:#FFFFFF;border-radius:14px;padding:26px 28px;border:1px solid #E5DFD5;">
+          <p contenteditable="true" style="font-size:15px;font-weight:700;color:#1B6B72;margin:0 0 6px 0;">SCENIC DRIVE</p>
+          <h3 contenteditable="true" style="font-size:24px;font-weight:700;color:#1E292B;margin:0 0 8px 0;">South to Key Largo</h3>
+          <p contenteditable="true" style="font-size:18px;color:#4B5B5E;margin:0;">Arrive at Baker’s Cay by 13:30.</p>
+        </div>
+      </div>
+      <div class="drop-zone" data-slot="coopers-hawk" style="flex:1 1 56%;height:460px;">
+        <img src="https://chwimages.chwinery.com/uploads/general/Other/CoopersHawk_barrels.jpg?w=1200&amp;h=630&amp;q=82&amp;auto=format&amp;fit=crop&amp;crop=focalpoint&amp;fp-x=0.43&amp;fp-y=0.485&amp;dm=1708450229&amp;s=1a561e2516af1349c69f3c8d3efa8c8a" alt="Wine cellar and tasting room oak barrels at Cooper's Hawk" style="width:100%;height:100%;object-fit:cover;">
+      </div>
+    </div>
+  </div><div class="slide-container" id="slide6" style="width:1280px;height:720px;margin:0 auto;padding:56px 64px;box-sizing:border-box;
+           overflow:hidden;background:#FAF8F5;display:flex;flex-direction:column;">
+    <p contenteditable="true" style="font-size:14px;font-weight:700;color:#1B6B72;letter-spacing:0.1em;text-transform:uppercase;margin:0 0 8px 0;">
+      Dec 20 • 13:30 – 15:30
+    </p>
+    <h2 contenteditable="true" style="font-family:'Cormorant Garamond',serif;font-size:44px;font-weight:700;color:#1E292B;margin:0 0 28px 0;line-height:1.15;">
+      Bayside Lunch at Dry Rocks
+    </h2>
+    <div style="flex-grow:1;display:flex;align-items:center;gap:48px;">
+      <div class="drop-zone" data-slot="dry-rocks" style="flex:1 1 56%;height:460px;">
+        <img src="https://snooks.com/wp-content/uploads/2024/07/Snooks-Bayside-Magical-Key-Largo-Sunsets-1.jpg" alt="Bayside waterfront restaurant tacos and cocktails in Key Largo" style="width:100%;height:100%;object-fit:cover;">
+      </div>
+      <div style="flex:1 1 44%;display:flex;flex-direction:column;gap:20px;">
+        <div style="background:#FFFFFF;border-radius:14px;padding:26px 28px;border:1px solid #E5DFD5;">
+          <p contenteditable="true" style="font-size:15px;font-weight:700;color:#D97757;margin:0 0 6px 0;">RESORT ARRIVAL</p>
+          <h3 contenteditable="true" style="font-size:24px;font-weight:700;color:#1E292B;margin:0 0 8px 0;">Tacos &amp; Tequila by the Bay</h3>
+          <p contenteditable="true" style="font-size:18px;color:#4B5B5E;margin:0;">Casual waterfront lunch on arrival.</p>
+        </div>
+        <div style="background:#FFFFFF;border-radius:14px;padding:26px 28px;border:1px solid #E5DFD5;">
+          <p contenteditable="true" style="font-size:15px;font-weight:700;color:#1B6B72;margin:0 0 6px 0;">AFTERNOON</p>
+          <h3 contenteditable="true" style="font-size:24px;font-weight:700;color:#1E292B;margin:0 0 8px 0;">Explore the Grounds</h3>
+          <p contenteditable="true" style="font-size:18px;color:#4B5B5E;margin:0;">Stroll the lush trails before 15:00 check-in.</p>
+        </div>
+      </div>
+    </div>
+  </div><div class="slide-container" id="slide7" style="width:1280px;height:720px;margin:0 auto;padding:56px 64px;box-sizing:border-box;
+           overflow:hidden;background:#FAF8F5;display:flex;flex-direction:column;">
+    <p contenteditable="true" style="font-size:14px;font-weight:700;color:#1B6B72;letter-spacing:0.1em;text-transform:uppercase;margin:0 0 8px 0;">
+      Dec 20 • 15:30 – 17:36
+    </p>
+    <h2 contenteditable="true" style="font-family:'Cormorant Garamond',serif;font-size:44px;font-weight:700;color:#1E292B;margin:0 0 28px 0;line-height:1.15;">
+      Golden Hour at Hammock Beach
+    </h2>
+    <div style="flex-grow:1;display:flex;align-items:center;gap:48px;">
+      <div style="flex:1 1 44%;display:flex;flex-direction:column;gap:20px;">
+        <div style="background:#FFFFFF;border-radius:14px;padding:26px 28px;border:1px solid #E5DFD5;">
+          <p contenteditable="true" style="font-size:15px;font-weight:700;color:#D97757;margin:0 0 6px 0;">15:30 • DRESS CODE</p>
+          <h3 contenteditable="true" style="font-size:24px;font-weight:700;color:#1E292B;margin:0 0 8px 0;">Elevated Coastal Resort Chic</h3>
+          <p contenteditable="true" style="font-size:18px;color:#4B5B5E;margin:0;">Refresh in the room before sunset.</p>
+        </div>
+        <div style="background:#FFFFFF;border-radius:14px;padding:26px 28px;border:1px solid #E5DFD5;">
+          <p contenteditable="true" style="font-size:15px;font-weight:700;color:#1B6B72;margin:0 0 6px 0;">17:00 • WEST-FACING SHORE</p>
+          <h3 contenteditable="true" style="font-size:24px;font-weight:700;color:#1E292B;margin:0 0 8px 0;">Hammock Beach &amp; Dock</h3>
+          <p contenteditable="true" style="font-size:18px;color:#4B5B5E;margin:0;">Quiet bay views for the 17:36 sunset.</p>
+        </div>
+      </div>
+      <div class="drop-zone" data-slot="hammock-beach" style="flex:1 1 56%;height:460px;">
+        <img src="https://www.bakerscay.com/content/uploads/2025/07/Untitled-3000-x-1500-px.png" alt="Baker's Cay Resort Hammock Beach palms at sunset" style="width:100%;height:100%;object-fit:cover;">
+      </div>
+    </div>
+  </div><div class="slide-container" id="slide8" style="width:1280px;height:720px;margin:0 auto;padding:56px 64px;box-sizing:border-box;
+           overflow:hidden;background:#FAF8F5;display:flex;flex-direction:column;">
+    <p contenteditable="true" style="font-size:14px;font-weight:700;color:#1B6B72;letter-spacing:0.1em;text-transform:uppercase;margin:0 0 8px 0;">
+      Dec 20 • 19:30 – 21:30
+    </p>
+    <h2 contenteditable="true" style="font-family:'Cormorant Garamond',serif;font-size:44px;font-weight:700;color:#1E292B;margin:0 0 28px 0;line-height:1.15;">
+      Dinner at Calusa &amp; Resort Nightcap
+    </h2>
+    <div style="flex-grow:1;display:flex;align-items:center;gap:48px;">
+      <div class="drop-zone" data-slot="calusa-dinner" style="flex:1 1 56%;height:460px;">
+        <img src="https://www.hilton.com/im/en/KYLCUQQ/11111032/dry-rocks-deck.jpg?impolicy=crop&amp;cw=4507&amp;ch=2406&amp;gravity=NorthWest&amp;xposition=0&amp;yposition=296&amp;rw=768&amp;rh=410" alt="Calusa waterfront restaurant evening dining view in Key Largo" style="width:100%;height:100%;object-fit:cover;">
+      </div>
+      <div style="flex:1 1 44%;display:flex;flex-direction:column;gap:20px;">
+        <div style="background:#FFFFFF;border-radius:14px;padding:26px 28px;border:1px solid #E5DFD5;">
+          <p contenteditable="true" style="font-size:15px;font-weight:700;color:#D97757;margin:0 0 6px 0;">19:30 • ON-SITE DINING</p>
+          <h3 contenteditable="true" style="font-size:24px;font-weight:700;color:#1E292B;margin:0 0 8px 0;">Dinner at Calusa</h3>
+          <p contenteditable="true" style="font-size:18px;color:#4B5B5E;margin:0;">Creole-Caribbean flavors overlooking Florida Bay.</p>
+        </div>
+        <div style="background:#FFFFFF;border-radius:14px;padding:26px 28px;border:1px solid #E5DFD5;">
+          <p contenteditable="true" style="font-size:15px;font-weight:700;color:#1B6B72;margin:0 0 6px 0;">21:30 • EVENING DRINK</p>
+          <h3 contenteditable="true" style="font-size:24px;font-weight:700;color:#1E292B;margin:0 0 8px 0;">Bayside Nightcap</h3>
+          <p contenteditable="true" style="font-size:18px;color:#4B5B5E;margin:0;">Toast to our first night in the Keys.</p>
+        </div>
+      </div>
+    </div>
+  </div><div class="slide-container" id="slide9" style="width:1280px;height:720px;margin:0 auto;padding:64px;box-sizing:border-box;
+           overflow:hidden;background:#F2ECE4;display:flex;flex-direction:column;justify-content:center;">
+    <div style="width:56px;height:4px;background:#1B6B72;margin:0 0 24px 0;"></div>
+    <p contenteditable="true" style="font-size:16px;font-weight:700;color:#D97757;letter-spacing:0.12em;text-transform:uppercase;margin:0 0 12px 0;">
+      Sunday, December 21
+    </p>
+    <h2 contenteditable="true" style="font-family:'Cormorant Garamond',serif;font-size:58px;font-weight:700;color:#1E292B;margin:0;line-height:1.12;">
+      Mangrove Trails &amp; Islamorada
+    </h2>
+  </div><div class="slide-container" id="slide10" style="width:1280px;height:720px;margin:0 auto;padding:56px 64px;box-sizing:border-box;
+           overflow:hidden;background:#FAF8F5;display:flex;flex-direction:column;">
+    <p contenteditable="true" style="font-size:14px;font-weight:700;color:#1B6B72;letter-spacing:0.1em;text-transform:uppercase;margin:0 0 8px 0;">
+      Dec 21 • 08:00 – 14:00
+    </p>
+    <h2 contenteditable="true" style="font-family:'Cormorant Garamond',serif;font-size:44px;font-weight:700;color:#1E292B;margin:0 0 28px 0;line-height:1.15;">
+      Breakfast &amp; Mangrove Kayak Tour
+    </h2>
+    <div style="flex-grow:1;display:flex;align-items:center;gap:48px;">
+      <div style="flex:1 1 44%;display:flex;flex-direction:column;gap:20px;">
+        <div style="background:#FFFFFF;border-radius:14px;padding:26px 28px;border:1px solid #E5DFD5;">
+          <p contenteditable="true" style="font-size:15px;font-weight:700;color:#1B6B72;margin:0 0 6px 0;">08:00 – 09:00</p>
+          <h3 contenteditable="true" style="font-size:24px;font-weight:700;color:#1E292B;margin:0 0 8px 0;">Breakfast at Calusa</h3>
+          <p contenteditable="true" style="font-size:18px;color:#4B5B5E;margin:0;">Morning coffee and coastal breakfast.</p>
+        </div>
+        <div style="background:#FFFFFF;border-radius:14px;padding:26px 28px;border:1px solid #E5DFD5;">
+          <p contenteditable="true" style="font-size:15px;font-weight:700;color:#D97757;margin:0 0 6px 0;">10:00 – 14:00</p>
+          <h3 contenteditable="true" style="font-size:24px;font-weight:700;color:#1E292B;margin:0 0 8px 0;">Kayak Through Mangroves</h3>
+          <p contenteditable="true" style="font-size:18px;color:#4B5B5E;margin:0;">Four hours paddling winding turquoise tunnels.</p>
+        </div>
+      </div>
+      <div class="drop-zone" data-slot="mangrove-kayak" style="flex:1 1 56%;height:460px;">
+        <img src="https://gertruderentals.com/wp-content/uploads/2021/05/Lumii_20230207_100006711-scaled-1-e1722634047473.jpg" alt="Kayaking through Florida Keys mangroves clear turquoise water" style="width:100%;height:100%;object-fit:cover;">
+      </div>
+    </div>
+  </div><div class="slide-container" id="slide11" style="width:1280px;height:720px;margin:0 auto;padding:56px 64px;box-sizing:border-box;
+           overflow:hidden;background:#FAF8F5;display:flex;flex-direction:column;">
+    <p contenteditable="true" style="font-size:14px;font-weight:700;color:#1B6B72;letter-spacing:0.1em;text-transform:uppercase;margin:0 0 8px 0;">
+      Dec 21 • 14:15 – 16:30
+    </p>
+    <h2 contenteditable="true" style="font-family:'Cormorant Garamond',serif;font-size:44px;font-weight:700;color:#1E292B;margin:0 0 28px 0;line-height:1.15;">
+      Adults-Only Pool Recharge
+    </h2>
+    <div style="flex-grow:1;display:flex;align-items:center;gap:48px;">
+      <div class="drop-zone" data-slot="adults-pool" style="flex:1 1 56%;height:460px;">
+        <img src="https://www.bungalowskeylargo.com/wp-content/uploads/2026/10/bungalows-key-largo-aerial-evening.webp" alt="Adults only tropical resort pool and palm trees in Key Largo" style="width:100%;height:100%;object-fit:cover;">
+      </div>
+      <div style="flex:1 1 44%;display:flex;flex-direction:column;gap:20px;">
+        <div style="background:#FFFFFF;border-radius:14px;padding:26px 28px;border:1px solid #E5DFD5;">
+          <p contenteditable="true" style="font-size:15px;font-weight:700;color:#D97757;margin:0 0 6px 0;">AFTERNOON RESET</p>
+          <h3 contenteditable="true" style="font-size:24px;font-weight:700;color:#1E292B;margin:0 0 8px 0;">Poolside Lounging</h3>
+          <p contenteditable="true" style="font-size:18px;color:#4B5B5E;margin:0;">Unwind in the quiet adults-only sanctuary.</p>
+        </div>
+        <div style="background:#FFFFFF;border-radius:14px;padding:26px 28px;border:1px solid #E5DFD5;">
+          <p contenteditable="true" style="font-size:15px;font-weight:700;color:#1B6B72;margin:0 0 6px 0;">EVENING PREP</p>
+          <h3 contenteditable="true" style="font-size:24px;font-weight:700;color:#1E292B;margin:0 0 8px 0;">Resort Casual Attire</h3>
+          <p contenteditable="true" style="font-size:18px;color:#4B5B5E;margin:0;">Get ready for an evening down in Islamorada.</p>
+        </div>
+      </div>
+    </div>
+  </div><div class="slide-container" id="slide12" style="width:1280px;height:720px;margin:0 auto;padding:56px 64px;box-sizing:border-box;
+           overflow:hidden;background:#FAF8F5;display:flex;flex-direction:column;">
+    <p contenteditable="true" style="font-size:14px;font-weight:700;color:#1B6B72;letter-spacing:0.1em;text-transform:uppercase;margin:0 0 8px 0;">
+      Dec 21 • 16:45
+    </p>
+    <h2 contenteditable="true" style="font-family:'Cormorant Garamond',serif;font-size:44px;font-weight:700;color:#1E292B;margin:0 0 28px 0;line-height:1.15;">
+      Morada Bay Beach Café
+    </h2>
+    <div style="flex-grow:1;display:flex;align-items:center;gap:48px;">
+      <div style="flex:1 1 44%;display:flex;flex-direction:column;gap:20px;">
+        <div style="background:#FFFFFF;border-radius:14px;padding:26px 28px;border:1px solid #E5DFD5;">
+          <p contenteditable="true" style="font-size:15px;font-weight:700;color:#D97757;margin:0 0 6px 0;">ISLAMORADA SUNSET</p>
+          <h3 contenteditable="true" style="font-size:24px;font-weight:700;color:#1E292B;margin:0 0 8px 0;">Craft Cocktails in the Sand</h3>
+          <p contenteditable="true" style="font-size:18px;color:#4B5B5E;margin:0;">Iconic Adirondack chairs facing Florida Bay.</p>
+        </div>
+        <div style="background:#FFFFFF;border-radius:14px;padding:26px 28px;border:1px solid #E5DFD5;">
+          <p contenteditable="true" style="font-size:15px;font-weight:700;color:#1B6B72;margin:0 0 6px 0;">ATMOSPHERE</p>
+          <h3 contenteditable="true" style="font-size:24px;font-weight:700;color:#1E292B;margin:0 0 8px 0;">Live Island Music</h3>
+          <p contenteditable="true" style="font-size:18px;color:#4B5B5E;margin:0;">Golden hour drinks before dinner.</p>
+        </div>
+      </div>
+      <div class="drop-zone" data-slot="morada-bay" style="flex:1 1 56%;height:460px;">
+        <img src="https://d18slle4wlf9ku.cloudfront.net/cheeca.com-1069016996/cms/imagepool/6578e5b456e90.jpg" alt="Morada Bay Beach Cafe Islamorada sand chairs at sunset" style="width:100%;height:100%;object-fit:cover;">
+      </div>
+    </div>
+  </div><div class="slide-container" id="slide13" style="width:1280px;height:720px;margin:0 auto;padding:56px 64px;box-sizing:border-box;
+           overflow:hidden;background:#FAF8F5;display:flex;flex-direction:column;">
+    <p contenteditable="true" style="font-size:14px;font-weight:700;color:#1B6B72;letter-spacing:0.1em;text-transform:uppercase;margin:0 0 8px 0;">
+      Dec 21 • 19:15 – 21:15
+    </p>
+    <h2 contenteditable="true" style="font-family:'Cormorant Garamond',serif;font-size:44px;font-weight:700;color:#1E292B;margin:0 0 28px 0;line-height:1.15;">
+      Dinner at Chef Michael’s
+    </h2>
+    <div style="flex-grow:1;display:flex;align-items:center;gap:48px;">
+      <div class="drop-zone" data-slot="chef-michaels" style="flex:1 1 56%;height:460px;">
+        <img src="https://images.squarespace-cdn.com/content/v1/68700c4b63d4fc0b5694d4bf/b9846cb8-f3f0-4063-b560-a5cb499f6cb2/DSCF6962.jpg" alt="Chef Michael's Islamorada fresh local seafood dinner" style="width:100%;height:100%;object-fit:cover;">
+      </div>
+      <div style="flex:1 1 44%;display:flex;flex-direction:column;gap:20px;">
+        <div style="background:#FFFFFF;border-radius:14px;padding:26px 28px;border:1px solid #E5DFD5;">
+          <p contenteditable="true" style="font-size:15px;font-weight:700;color:#D97757;margin:0 0 6px 0;">ISLAMORADA FINE DINING</p>
+          <h3 contenteditable="true" style="font-size:24px;font-weight:700;color:#1E292B;margin:0 0 8px 0;">Fresh Local Catch</h3>
+          <p contenteditable="true" style="font-size:18px;color:#4B5B5E;margin:0;">Signature Keys seafood and coastal cuisine.</p>
+        </div>
+        <div style="background:#FFFFFF;border-radius:14px;padding:26px 28px;border:1px solid #E5DFD5;">
+          <p contenteditable="true" style="font-size:15px;font-weight:700;color:#1B6B72;margin:0 0 6px 0;">EVENING PACE</p>
+          <h3 contenteditable="true" style="font-size:24px;font-weight:700;color:#1E292B;margin:0 0 8px 0;">Two-Hour Culinary Highlight</h3>
+          <p contenteditable="true" style="font-size:18px;color:#4B5B5E;margin:0;">Relaxed Sunday dinner before heading north.</p>
+        </div>
+      </div>
+    </div>
+  </div><div class="slide-container" id="slide14" style="width:1280px;height:720px;margin:0 auto;padding:56px 64px;box-sizing:border-box;
+           overflow:hidden;background:#FAF8F5;display:flex;flex-direction:column;">
+    <p contenteditable="true" style="font-size:14px;font-weight:700;color:#1B6B72;letter-spacing:0.1em;text-transform:uppercase;margin:0 0 8px 0;">
+      Dec 21 • 21:30 • Mile Marker 99.5
+    </p>
+    <h2 contenteditable="true" style="font-family:'Cormorant Garamond',serif;font-size:44px;font-weight:700;color:#1E292B;margin:0 0 28px 0;line-height:1.15;">
+      Snook’s Grand Tiki Bar
+    </h2>
+    <div style="flex-grow:1;display:flex;align-items:center;gap:48px;">
+      <div style="flex:1 1 44%;display:flex;flex-direction:column;gap:20px;">
+        <div style="background:#FFFFFF;border-radius:14px;padding:26px 28px;border:1px solid #E5DFD5;">
+          <p contenteditable="true" style="font-size:15px;font-weight:700;color:#D97757;margin:0 0 6px 0;">IGUANA BEACH LOUNGES</p>
+          <h3 contenteditable="true" style="font-size:24px;font-weight:700;color:#1E292B;margin:0 0 8px 0;">Sofa Lounges by the Water</h3>
+          <p contenteditable="true" style="font-size:18px;color:#4B5B5E;margin:0;">One final nightcap under the palms.</p>
+        </div>
+        <div style="background:#FFFFFF;border-radius:14px;padding:26px 28px;border:1px solid #E5DFD5;">
+          <p contenteditable="true" style="font-size:15px;font-weight:700;color:#1B6B72;margin:0 0 6px 0;">EASY RETURN</p>
+          <h3 contenteditable="true" style="font-size:24px;font-weight:700;color:#1E292B;margin:0 0 8px 0;">5 Minutes From Baker’s Cay</h3>
+          <p contenteditable="true" style="font-size:18px;color:#4B5B5E;margin:0;">Bayside Grille right next door as backup.</p>
+        </div>
+      </div>
+      <div class="drop-zone" data-slot="snooks-tiki" style="flex:1 1 56%;height:460px;">
+        <img src="https://snooks.com/wp-content/uploads/2024/07/Snooks-Bayside-Magical-Key-Largo-Sunsets-1.jpg" alt="Snooks Bayside Key Largo waterfront tiki bar and lounge" style="width:100%;height:100%;object-fit:cover;">
+      </div>
+    </div>
+  </div><div class="slide-container" id="slide15" style="width:1280px;height:720px;margin:0 auto;padding:64px;box-sizing:border-box;
+           overflow:hidden;background:#F2ECE4;display:flex;flex-direction:column;justify-content:center;">
+    <div style="width:56px;height:4px;background:#D97757;margin:0 0 24px 0;"></div>
+    <p contenteditable="true" style="font-size:16px;font-weight:700;color:#1B6B72;letter-spacing:0.12em;text-transform:uppercase;margin:0 0 12px 0;">
+      Monday, December 22
+    </p>
+    <h2 contenteditable="true" style="font-family:'Cormorant Garamond',serif;font-size:58px;font-weight:700;color:#1E292B;margin:0;line-height:1.12;">
+      Coral Reefs &amp; Waterfront Dining
+    </h2>
+  </div><div class="slide-container" id="slide16" style="width:1280px;height:720px;margin:0 auto;padding:56px 64px;box-sizing:border-box;
+           overflow:hidden;background:#FAF8F5;display:flex;flex-direction:column;">
+    <p contenteditable="true" style="font-size:14px;font-weight:700;color:#1B6B72;letter-spacing:0.1em;text-transform:uppercase;margin:0 0 8px 0;">
+      Dec 22 • 08:00 – 09:00
+    </p>
+    <h2 contenteditable="true" style="font-family:'Cormorant Garamond',serif;font-size:44px;font-weight:700;color:#1E292B;margin:0 0 28px 0;line-height:1.15;">
+      Breakfast at Mangrove Mike’s Café
+    </h2>
+    <div style="flex-grow:1;display:flex;align-items:center;gap:48px;">
+      <div class="drop-zone" data-slot="mangrove-mikes" style="flex:1 1 56%;height:460px;">
+        <img src="https://cdn.thehideoutrestaurant.com/wp-content/uploads/2024/11/70_start-the-day-with-a-delicious-breakfast-at-the-hi-y0Uk0sCQThyBCNeAFjO5UQ-vDmau5vQy-E_pneDDuzTg.webp" alt="Florida Keys cafe breakfast pancakes and tropical fruit" style="width:100%;height:100%;object-fit:cover;">
+      </div>
+      <div style="flex:1 1 44%;display:flex;flex-direction:column;gap:20px;">
+        <div style="background:#FFFFFF;border-radius:14px;padding:26px 28px;border:1px solid #E5DFD5;">
+          <p contenteditable="true" style="font-size:15px;font-weight:700;color:#D97757;margin:0 0 6px 0;">LOCAL FAVORITE</p>
+          <h3 contenteditable="true" style="font-size:24px;font-weight:700;color:#1E292B;margin:0 0 8px 0;">Classic Keys Diner</h3>
+          <p contenteditable="true" style="font-size:18px;color:#4B5B5E;margin:0;">Hearty island breakfast before hitting the reef.</p>
+        </div>
+        <div style="background:#FFFFFF;border-radius:14px;padding:26px 28px;border:1px solid #E5DFD5;">
+          <p contenteditable="true" style="font-size:15px;font-weight:700;color:#1B6B72;margin:0 0 6px 0;">TIMING</p>
+          <h3 contenteditable="true" style="font-size:24px;font-weight:700;color:#1E292B;margin:0 0 8px 0;">Early Start at 08:00</h3>
+          <p contenteditable="true" style="font-size:18px;color:#4B5B5E;margin:0;">Fuel up ahead of our morning snorkel boat.</p>
+        </div>
+      </div>
+    </div>
+  </div><div class="slide-container" id="slide17" style="width:1280px;height:720px;margin:0 auto;padding:56px 64px;box-sizing:border-box;
+           overflow:hidden;background:#FAF8F5;display:flex;flex-direction:column;">
+    <p contenteditable="true" style="font-size:14px;font-weight:700;color:#1B6B72;letter-spacing:0.1em;text-transform:uppercase;margin:0 0 8px 0;">
+      Dec 22 • 09:00 – 11:30
+    </p>
+    <h2 contenteditable="true" style="font-family:'Cormorant Garamond',serif;font-size:44px;font-weight:700;color:#1E292B;margin:0 0 28px 0;line-height:1.15;">
+      John Pennekamp Reef Snorkel Tour
+    </h2>
+    <div style="flex-grow:1;display:flex;align-items:center;gap:48px;">
+      <div style="flex:1 1 44%;display:flex;flex-direction:column;gap:20px;">
+        <div style="background:#FFFFFF;border-radius:14px;padding:26px 28px;border:1px solid #E5DFD5;">
+          <p contenteditable="true" style="font-size:15px;font-weight:700;color:#D97757;margin:0 0 6px 0;">CORAL REEF STATE PARK</p>
+          <h3 contenteditable="true" style="font-size:24px;font-weight:700;color:#1E292B;margin:0 0 8px 0;">Crystal-Clear Reefs</h3>
+          <p contenteditable="true" style="font-size:18px;color:#4B5B5E;margin:0;">Guided snorkel tour over vibrant coral gardens.</p>
+        </div>
+        <div style="background:#FFFFFF;border-radius:14px;padding:26px 28px;border:1px solid #E5DFD5;">
+          <p contenteditable="true" style="font-size:15px;font-weight:700;color:#1B6B72;margin:0 0 6px 0;">MARINE LIFE</p>
+          <h3 contenteditable="true" style="font-size:24px;font-weight:700;color:#1E292B;margin:0 0 8px 0;">Tropical Fish &amp; Sea Turtles</h3>
+          <p contenteditable="true" style="font-size:18px;color:#4B5B5E;margin:0;">Two and a half hours on the Atlantic reef.</p>
+        </div>
+      </div>
+      <div class="drop-zone" data-slot="pennekamp-snorkel" style="flex:1 1 56%;height:460px;">
+        <img src="https://visitfloridakeys.com/sites/default/files/styles/scale_1440/public/2025-10/DAN_KeyLargo_09_21_461-Edit.jpg?itok=MM0JZHKI" alt="Vibrant coral reef and tropical fish underwater in Key Largo" style="width:100%;height:100%;object-fit:cover;">
+      </div>
+    </div>
+  </div><div class="slide-container" id="slide18" style="width:1280px;height:720px;margin:0 auto;padding:56px 64px;box-sizing:border-box;
+           overflow:hidden;background:#FAF8F5;display:flex;flex-direction:column;">
+    <p contenteditable="true" style="font-size:14px;font-weight:700;color:#1B6B72;letter-spacing:0.1em;text-transform:uppercase;margin:0 0 8px 0;">
+      Dec 22 • 13:00 – 17:30
+    </p>
+    <h2 contenteditable="true" style="font-family:'Cormorant Garamond',serif;font-size:44px;font-weight:700;color:#1E292B;margin:0 0 28px 0;line-height:1.15;">
+      Lunch at Sol by the Sea &amp; Resort Time
+    </h2>
+    <div style="flex-grow:1;display:flex;align-items:center;gap:48px;">
+      <div class="drop-zone" data-slot="sol-by-the-sea" style="flex:1 1 56%;height:460px;">
+        <img src="https://cache.marriott.com/content/dam/marriott-renditions/MTHAK/mthak-restaraunt-0093-sq.jpg?downsize=567:*" alt="Sol by the Sea oceanfront dining deck in Key Largo" style="width:100%;height:100%;object-fit:cover;">
+      </div>
+      <div style="flex:1 1 44%;display:flex;flex-direction:column;gap:20px;">
+        <div style="background:#FFFFFF;border-radius:14px;padding:26px 28px;border:1px solid #E5DFD5;">
+          <p contenteditable="true" style="font-size:15px;font-weight:700;color:#D97757;margin:0 0 6px 0;">13:00 • OCEANFRONT LUNCH</p>
+          <h3 contenteditable="true" style="font-size:24px;font-weight:700;color:#1E292B;margin:0 0 8px 0;">Sol by the Sea</h3>
+          <p contenteditable="true" style="font-size:18px;color:#4B5B5E;margin:0;">Open-air waterfront dining right on the pier.</p>
+        </div>
+        <div style="background:#FFFFFF;border-radius:14px;padding:26px 28px;border:1px solid #E5DFD5;">
+          <p contenteditable="true" style="font-size:15px;font-weight:700;color:#1B6B72;margin:0 0 6px 0;">14:30 – 17:30 • LEISURE</p>
+          <h3 contenteditable="true" style="font-size:24px;font-weight:700;color:#1E292B;margin:0 0 8px 0;">Enjoy Baker’s Cay</h3>
+          <p contenteditable="true" style="font-size:18px;color:#4B5B5E;margin:0;">Unrushed afternoon by the beach and pool.</p>
+        </div>
+      </div>
+    </div>
+  </div><div class="slide-container" id="slide19" style="width:1280px;height:720px;margin:0 auto;padding:56px 64px;box-sizing:border-box;
+           overflow:hidden;background:#FAF8F5;display:flex;flex-direction:column;">
+    <p contenteditable="true" style="font-size:14px;font-weight:700;color:#1B6B72;letter-spacing:0.1em;text-transform:uppercase;margin:0 0 8px 0;">
+      Dec 22 • 19:15
+    </p>
+    <h2 contenteditable="true" style="font-family:'Cormorant Garamond',serif;font-size:44px;font-weight:700;color:#1E292B;margin:0 0 28px 0;line-height:1.15;">
+      Dinner at Marker 88
+    </h2>
+    <div style="flex-grow:1;display:flex;align-items:center;gap:48px;">
+      <div style="flex:1 1 44%;display:flex;flex-direction:column;gap:20px;">
+        <div style="background:#FFFFFF;border-radius:14px;padding:26px 28px;border:1px solid #E5DFD5;">
+          <p contenteditable="true" style="font-size:15px;font-weight:700;color:#D97757;margin:0 0 6px 0;">ICONIC KEYS LANDMARK</p>
+          <h3 contenteditable="true" style="font-size:24px;font-weight:700;color:#1E292B;margin:0 0 8px 0;">Bayside Beachfront Dining</h3>
+          <p contenteditable="true" style="font-size:18px;color:#4B5B5E;margin:0;">Tables steps from the Florida Bay shoreline.</p>
+        </div>
+        <div style="background:#FFFFFF;border-radius:14px;padding:26px 28px;border:1px solid #E5DFD5;">
+          <p contenteditable="true" style="font-size:15px;font-weight:700;color:#1B6B72;margin:0 0 6px 0;">MONDAY NIGHT</p>
+          <h3 contenteditable="true" style="font-size:24px;font-weight:700;color:#1E292B;margin:0 0 8px 0;">Final Keys Dinner</h3>
+          <p contenteditable="true" style="font-size:18px;color:#4B5B5E;margin:0;">Fresh stone crab, snapper, and bay breezes.</p>
+        </div>
+      </div>
+      <div class="drop-zone" data-slot="marker-88" style="flex:1 1 56%;height:460px;">
+        <img src="https://images.squarespace-cdn.com/content/v1/64289f1ac7d0a64c26b6191c/33cba9d6-9876-4f57-bb0d-106ba3c4a0c0/Marker+88+Sunset.jpg" alt="Marker 88 Islamorada waterfront beach dining at dusk" style="width:100%;height:100%;object-fit:cover;">
+      </div>
+    </div>
+  </div><div class="slide-container" id="slide20" style="width:1280px;height:720px;margin:0 auto;padding:56px 64px;box-sizing:border-box;
+           overflow:hidden;background:#FAF8F5;display:flex;flex-direction:column;">
+    <p contenteditable="true" style="font-size:14px;font-weight:700;color:#1B6B72;letter-spacing:0.1em;text-transform:uppercase;margin:0 0 8px 0;">
+      Dec 22 • 21:15
+    </p>
+    <h2 contenteditable="true" style="font-family:'Cormorant Garamond',serif;font-size:44px;font-weight:700;color:#1E292B;margin:0 0 28px 0;line-height:1.15;">
+      Nightcap at Pierre’s Lounge
+    </h2>
+    <div style="flex-grow:1;display:flex;align-items:center;gap:48px;">
+      <div class="drop-zone" data-slot="pierres-lounge" style="flex:1 1 56%;height:460px;">
+        <img src="https://moradabaykeys.com/wp-content/uploads/2018/10/pierre-hero-1920x910-1_.jpg" alt="Pierre's Lounge Islamorada Moroccan veranda and cocktail lounge" style="width:100%;height:100%;object-fit:cover;">
+      </div>
+      <div style="flex:1 1 44%;display:flex;flex-direction:column;gap:20px;">
+        <div style="background:#FFFFFF;border-radius:14px;padding:26px 28px;border:1px solid #E5DFD5;">
+          <p contenteditable="true" style="font-size:15px;font-weight:700;color:#D97757;margin:0 0 6px 0;">MOROCCAN VERANDA</p>
+          <h3 contenteditable="true" style="font-size:24px;font-weight:700;color:#1E292B;margin:0 0 8px 0;">Candlelit Island Lounge</h3>
+          <p contenteditable="true" style="font-size:18px;color:#4B5B5E;margin:0;">Craft cocktails overlooking the moonlit beach.</p>
+        </div>
+        <div style="background:#FFFFFF;border-radius:14px;padding:26px 28px;border:1px solid #E5DFD5;">
+          <p contenteditable="true" style="font-size:15px;font-weight:700;color:#1B6B72;margin:0 0 6px 0;">LAST NIGHT TOAST</p>
+          <h3 contenteditable="true" style="font-size:24px;font-weight:700;color:#1E292B;margin:0 0 8px 0;">Elevated Finale</h3>
+          <p contenteditable="true" style="font-size:18px;color:#4B5B5E;margin:0;">Sophisticated nightcap to close out Monday.</p>
+        </div>
+      </div>
+    </div>
+  </div><div class="slide-container" id="slide21" style="width:1280px;height:720px;margin:0 auto;padding:64px;box-sizing:border-box;
+           overflow:hidden;background:#F2ECE4;display:flex;flex-direction:column;justify-content:center;">
+    <div style="width:56px;height:4px;background:#1B6B72;margin:0 0 24px 0;"></div>
+    <p contenteditable="true" style="font-size:16px;font-weight:700;color:#D97757;letter-spacing:0.12em;text-transform:uppercase;margin:0 0 12px 0;">
+      Tuesday, December 23
+    </p>
+    <h2 contenteditable="true" style="font-family:'Cormorant Garamond',serif;font-size:58px;font-weight:700;color:#1E292B;margin:0;line-height:1.12;">
+      Slow Morning &amp; Farewell Flight
+    </h2>
+  </div><div class="slide-container" id="slide22" style="width:1280px;height:720px;margin:0 auto;padding:56px 64px;box-sizing:border-box;
+           overflow:hidden;background:#FAF8F5;display:flex;flex-direction:column;">
+    <p contenteditable="true" style="font-size:14px;font-weight:700;color:#1B6B72;letter-spacing:0.1em;text-transform:uppercase;margin:0 0 8px 0;">
+      Dec 23 • 08:30 – 09:30
+    </p>
+    <h2 contenteditable="true" style="font-family:'Cormorant Garamond',serif;font-size:44px;font-weight:700;color:#1E292B;margin:0 0 28px 0;line-height:1.15;">
+      Key Largo Conch House Breakfast
+    </h2>
+    <div style="flex-grow:1;display:flex;align-items:center;gap:48px;">
+      <div style="flex:1 1 44%;display:flex;flex-direction:column;gap:20px;">
+        <div style="background:#FFFFFF;border-radius:14px;padding:26px 28px;border:1px solid #E5DFD5;">
+          <p contenteditable="true" style="font-size:15px;font-weight:700;color:#D97757;margin:0 0 6px 0;">08:00 • BALCONY START</p>
+          <h3 contenteditable="true" style="font-size:24px;font-weight:700;color:#1E292B;margin:0 0 8px 0;">Hammock Wing Coffee</h3>
+          <p contenteditable="true" style="font-size:18px;color:#4B5B5E;margin:0;">Quiet morning coffee on our private balcony.</p>
+        </div>
+        <div style="background:#FFFFFF;border-radius:14px;padding:26px 28px;border:1px solid #E5DFD5;">
+          <p contenteditable="true" style="font-size:15px;font-weight:700;color:#1B6B72;margin:0 0 6px 0;">08:30 – 09:30 • TROPICAL GARDEN</p>
+          <h3 contenteditable="true" style="font-size:24px;font-weight:700;color:#1E292B;margin:0 0 8px 0;">Key Largo Conch House</h3>
+          <p contenteditable="true" style="font-size:18px;color:#4B5B5E;margin:0;">Final Keys breakfast tucked in lush gardens.</p>
+        </div>
+      </div>
+      <div class="drop-zone" data-slot="conch-house" style="flex:1 1 56%;height:460px;">
+        <img src="https://img1.wsimg.com/isteam/ip/f5fe2b18-0609-42a6-9fb7-3cbb1ef954f0/blob-296d6d6.png/:/cr=t:0%25,l:0%25,w:100%25,h:100%25" alt="Key Largo Conch House tropical garden porch restaurant" style="width:100%;height:100%;object-fit:cover;">
+      </div>
+    </div>
+  </div><div class="slide-container" id="slide23" style="width:1280px;height:720px;margin:0 auto;padding:56px 64px;box-sizing:border-box;
+           overflow:hidden;background:#FAF8F5;display:flex;flex-direction:column;">
+    <p contenteditable="true" style="font-size:14px;font-weight:700;color:#1B6B72;letter-spacing:0.1em;text-transform:uppercase;margin:0 0 8px 0;">
+      Dec 23 • 09:45 – 14:30
+    </p>
+    <h2 contenteditable="true" style="font-family:'Cormorant Garamond',serif;font-size:44px;font-weight:700;color:#1E292B;margin:0 0 28px 0;line-height:1.15;">
+      Hammock Beach &amp; Morning Paddle
+    </h2>
+    <div style="flex-grow:1;display:flex;align-items:center;gap:48px;">
+      <div class="drop-zone" data-slot="final-paddle" style="flex:1 1 56%;height:460px;">
+        <img src="https://www.visittheusa.com/wp-content/uploads/2026/01/FL_The-Keys_Visit-Florida-Keys_-MC-KL-Family-Paddleboard-C1920px-1.jpg" alt="Paddleboarding in clear turquoise water off Key Largo beach" style="width:100%;height:100%;object-fit:cover;">
+      </div>
+      <div style="flex:1 1 44%;display:flex;flex-direction:column;gap:20px;">
+        <div style="background:#FFFFFF;border-radius:14px;padding:26px 28px;border:1px solid #E5DFD5;">
+          <p contenteditable="true" style="font-size:15px;font-weight:700;color:#D97757;margin:0 0 6px 0;">09:45 – 11:00</p>
+          <h3 contenteditable="true" style="font-size:24px;font-weight:700;color:#1E292B;margin:0 0 8px 0;">Pack &amp; Claim Loungers</h3>
+          <p contenteditable="true" style="font-size:18px;color:#4B5B5E;margin:0;">Bags packed for effortless checkout.</p>
+        </div>
+        <div style="background:#FFFFFF;border-radius:14px;padding:26px 28px;border:1px solid #E5DFD5;">
+          <p contenteditable="true" style="font-size:15px;font-weight:700;color:#1B6B72;margin:0 0 6px 0;">11:00 – 14:30</p>
+          <h3 contenteditable="true" style="font-size:24px;font-weight:700;color:#1E292B;margin:0 0 8px 0;">Pool &amp; Paddleboards</h3>
+          <p contenteditable="true" style="font-size:18px;color:#4B5B5E;margin:0;">45-minute paddle and final sun by the bay.</p>
+        </div>
+      </div>
+    </div>
+  </div><div class="slide-container" id="slide24" style="width:1280px;height:720px;margin:0 auto;padding:56px 64px;box-sizing:border-box;
+           overflow:hidden;background:#FAF8F5;display:flex;flex-direction:column;">
+    <p contenteditable="true" style="font-size:14px;font-weight:700;color:#1B6B72;letter-spacing:0.1em;text-transform:uppercase;margin:0 0 8px 0;">
+      Dec 23 • 16:00 – 20:55
+    </p>
+    <h2 contenteditable="true" style="font-family:'Cormorant Garamond',serif;font-size:44px;font-weight:700;color:#1E292B;margin:0 0 28px 0;line-height:1.15;">
+      Departure Drive &amp; Flight Out of FLL
+    </h2>
+    <div style="flex-grow:1;display:flex;align-items:center;gap:48px;">
+      <div style="flex:1 1 44%;display:flex;flex-direction:column;gap:20px;">
+        <div style="background:#FFFFFF;border-radius:14px;padding:26px 28px;border:1px solid #E5DFD5;">
+          <p contenteditable="true" style="font-size:15px;font-weight:700;color:#D97757;margin:0 0 6px 0;">16:00 – 18:00</p>
+          <h3 contenteditable="true" style="font-size:24px;font-weight:700;color:#1E292B;margin:0 0 8px 0;">Drive &amp; Cooper’s Hawk</h3>
+          <p contenteditable="true" style="font-size:18px;color:#4B5B5E;margin:0;">Depart Key Largo at 16:00, dinner at 17:30.</p>
+        </div>
+        <div style="background:#FFFFFF;border-radius:14px;padding:26px 28px;border:1px solid #E5DFD5;">
+          <p contenteditable="true" style="font-size:15px;font-weight:700;color:#1B6B72;margin:0 0 6px 0;">19:00 – 20:55</p>
+          <h3 contenteditable="true" style="font-size:24px;font-weight:700;color:#1E292B;margin:0 0 8px 0;">FLL Evening Flight</h3>
+          <p contenteditable="true" style="font-size:18px;color:#4B5B5E;margin:0;">Arrive airport at 19:00 for 20:55 takeoff.</p>
+        </div>
+      </div>
+      <div class="drop-zone" data-slot="flight-home" style="flex:1 1 56%;height:460px;">
+        <img src="https://snooks.com/wp-content/uploads/2024/07/Snooks-Bayside-Magical-Key-Largo-Sunsets-1.jpg" alt="Florida Keys sunset over calm bay waters" style="width:100%;height:100%;object-fit:cover;">
+      </div>
+    </div>
+  </div><div class="slide-container" id="slide25" style="width:1280px;height:720px;margin:0 auto;padding:64px;box-sizing:border-box;
+           overflow:hidden;background:#132A2E;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;">
+    <p contenteditable="true" style="font-size:15px;font-weight:600;color:#D97757;letter-spacing:0.14em;text-transform:uppercase;margin:0 0 16px 0;">
+      December 20–23
+    </p>
+    <h2 contenteditable="true" style="font-family:'Cormorant Garamond',serif;font-size:64px;font-weight:700;color:#FAF8F5;margin:0;line-height:1.1;">
+      Here’s to Key Largo
+    </h2>
+    <p contenteditable="true" style="font-size:21px;color:#CBD5D1;margin:20px 0 0 0;max-width:540px;">
+      Sunsets, turquoise water, and four unforgettable days at Baker’s Cay.
+    </p>
+    <div style="width:56px;height:3px;background:#D97757;margin:32px 0 0 0;"></div>
+  </div><div class="slide-container slide-attributions" id="slide-attributions-1"><div class="attribution-safe-zone"><h2 class="slide-title">Image Sources</h2><div class="content-area"><ul class="attribution-list"><li class="attribution-list__item"><div class="attribution__thumbnail"><img class="attribution__thumbnail__image" src="https://encrypted-tbn3.gstatic.com/images?q=tbn:ANd9GcSmtuMJjkKsGi_A17pS1EoIjXUivxAeKHEvvOCwGXutv5hoh0FJboxIbQxpeV0y" alt="Thumbnail for www.expedia.com"></div><div class="attribution__details"><p class="attribution__raw-url">https://images.trvl-media.com/lodging/75000000/74510000/74501700/74501641/47c4b7e4.jpg?impolicy=resizecrop&amp;rw=575&amp;rh=575&amp;ra=fill</p><p class="attribution__title">Source: <a href="https://www.expedia.com/Key-Largo-Hotels-Kona-Kai-Resort-And-Gallery.h74501641.Hotel-Information" target="_blank" class="attribution__link" rel="noopener noreferrer">www.expedia.com</a></p></div></li><li class="attribution-list__item"><div class="attribution__thumbnail"><img class="attribution__thumbnail__image" src="https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQf0MW255FdlPoq0P3ORac7IZtienMvOe0WVaga0axhSeLH_RwM-Kqu4GSPAm6c" alt="Thumbnail for www.suncoastbiplanes.com"></div><div class="attribution__details"><p class="attribution__raw-url">https://images.squarespace-cdn.com/content/v1/651c29280f96e304419a4444/b24292c5-1656-49d3-90f7-dcea51c23945/Aerial-view-of-Southwest-Florida-coastline-from-a-Suncoast-Biplanes-scenic-flight-over-Punta-Gorda-and-Venice.jpeg</p><p class="attribution__title">Source: <a href="https://www.suncoastbiplanes.com/biplane-rides-venice-fl" target="_blank" class="attribution__link" rel="noopener noreferrer">www.suncoastbiplanes.com</a></p></div></li><li class="attribution-list__item"><div class="attribution__thumbnail"><img class="attribution__thumbnail__image" src="https://encrypted-tbn2.gstatic.com/images?q=tbn:ANd9GcQHU6JX2-Im6QgbsW3-kcghnRQSM-eIiU9Tn0_GiKKMnU9uXovvGpjaCAmKMvoB" alt="Thumbnail for chwinery.com"></div><div class="attribution__details"><p class="attribution__raw-url">https://chwimages.chwinery.com/uploads/general/Other/CoopersHawk_barrels.jpg?w=1200&amp;h=630&amp;q=82&amp;auto=format&amp;fit=crop&amp;crop=focalpoint&amp;fp-x=0.43&amp;fp-y=0.485&amp;dm=1708450229&amp;s=1a561e2516af1349c69f3c8d3efa8c8a</p><p class="attribution__title">Source: <a href="https://chwinery.com/" target="_blank" class="attribution__link" rel="noopener noreferrer">chwinery.com</a></p></div></li><li class="attribution-list__item"><div class="attribution__thumbnail"><img class="attribution__thumbnail__image" src="https://encrypted-tbn1.gstatic.com/images?q=tbn:ANd9GcSV7LYnmIpd95k0ZK16nPnc7m7zyvafe_rklh1LZlrpI7BmbpgrNhXdKNyVdgNS" alt="Thumbnail for snooks.com"></div><div class="attribution__details"><p class="attribution__raw-url">https://snooks.com/wp-content/uploads/2024/07/Snooks-Bayside-Magical-Key-Largo-Sunsets-1.jpg</p><p class="attribution__title">Source: <a href="https://snooks.com/" target="_blank" class="attribution__link" rel="noopener noreferrer">snooks.com</a></p></div></li><li class="attribution-list__item"><div class="attribution__thumbnail"><img class="attribution__thumbnail__image" src="https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQV_9_cNhj2q4QgoXa1iqORj2IX1F4nu97x5xBD5zLmpnjei0uJoiqP7gQ4GD-d" alt="Thumbnail for www.bakerscay.com"></div><div class="attribution__details"><p class="attribution__raw-url">https://www.bakerscay.com/content/uploads/2025/07/Untitled-3000-x-1500-px.png</p><p class="attribution__title">Source: <a href="https://www.bakerscay.com/accommodations/palm-suite-partial-waterfront-in-hammock-wing/" target="_blank" class="attribution__link" rel="noopener noreferrer">www.bakerscay.com</a></p></div></li><li class="attribution-list__item"><div class="attribution__thumbnail"><img class="attribution__thumbnail__image" src="https://encrypted-tbn1.gstatic.com/images?q=tbn:ANd9GcTRfxR0IYx4Ez53SyzkWWPDwSHIvjacpmSeqP4mt-pjGRkq6n1w2LauZnD--Era" alt="Thumbnail for www.hilton.com"></div><div class="attribution__details"><p class="attribution__raw-url">https://www.hilton.com/im/en/KYLCUQQ/11111032/dry-rocks-deck.jpg?impolicy=crop&amp;cw=4507&amp;ch=2406&amp;gravity=NorthWest&amp;xposition=0&amp;yposition=296&amp;rw=768&amp;rh=410</p><p class="attribution__title">Source: <a href="https://www.hilton.com/en/hotels/kylcuqq-bakers-cay-resort-key-largo/dining/" target="_blank" class="attribution__link" rel="noopener noreferrer">www.hilton.com</a></p></div></li></ul></div></div></div><div class="slide-container slide-attributions" id="slide-attributions-2"><div class="attribution-safe-zone"><h2 class="slide-title">Image Sources</h2><div class="content-area"><ul class="attribution-list"><li class="attribution-list__item"><div class="attribution__thumbnail"><img class="attribution__thumbnail__image" src="https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQ-UD2qxHb17scVbA8qzOLJMjE3UST7wZ-W5gpQUpHK-gaFhTXf-ak8LiCeuC-6" alt="Thumbnail for gertruderentals.com"></div><div class="attribution__details"><p class="attribution__raw-url">https://gertruderentals.com/wp-content/uploads/2021/05/Lumii_20230207_100006711-scaled-1-e1722634047473.jpg</p><p class="attribution__title">Source: <a href="https://gertruderentals.com/siesta-key-paddle-kayak-guide/" target="_blank" class="attribution__link" rel="noopener noreferrer">gertruderentals.com</a></p></div></li><li class="attribution-list__item"><div class="attribution__thumbnail"><img class="attribution__thumbnail__image" src="https://encrypted-tbn1.gstatic.com/images?q=tbn:ANd9GcR35jEFiMhKOn6Wsw-BPUuZYwDUrFwCp-wF9mCM9sqSsyMUDyiB4Pu64dyX76dh" alt="Thumbnail for www.bungalowskeylargo.com"></div><div class="attribution__details"><p class="attribution__raw-url">https://www.bungalowskeylargo.com/wp-content/uploads/2026/10/bungalows-key-largo-aerial-evening.webp</p><p class="attribution__title">Source: <a href="https://www.bungalowskeylargo.com/" target="_blank" class="attribution__link" rel="noopener noreferrer">www.bungalowskeylargo.com</a></p></div></li><li class="attribution-list__item"><div class="attribution__thumbnail"><img class="attribution__thumbnail__image" src="https://encrypted-tbn1.gstatic.com/images?q=tbn:ANd9GcQgHE3gWF-Css4FT_9Ka_9bX_aCQH4W89CmdRXPPjZHZx0fbmKKENmfGYMACeYw" alt="Thumbnail for www.cheeca.com"></div><div class="attribution__details"><p class="attribution__raw-url">https://d18slle4wlf9ku.cloudfront.net/cheeca.com-1069016996/cms/imagepool/6578e5b456e90.jpg</p><p class="attribution__title">Source: <a href="https://www.cheeca.com/dine-drink/the-beach-cafe" target="_blank" class="attribution__link" rel="noopener noreferrer">www.cheeca.com</a></p></div></li><li class="attribution-list__item"><div class="attribution__thumbnail"><img class="attribution__thumbnail__image" src="https://encrypted-tbn3.gstatic.com/images?q=tbn:ANd9GcR9HL5ZsPe9T0Yv0c1lMxWLZodlVKvFrvI7-JKb0gGT2Kt4iZx1DsTiHvMqqi81" alt="Thumbnail for chefmichaels.com"></div><div class="attribution__details"><p class="attribution__raw-url">https://images.squarespace-cdn.com/content/v1/68700c4b63d4fc0b5694d4bf/b9846cb8-f3f0-4063-b560-a5cb499f6cb2/DSCF6962.jpg</p><p class="attribution__title">Source: <a href="https://chefmichaels.com/" target="_blank" class="attribution__link" rel="noopener noreferrer">chefmichaels.com</a></p></div></li><li class="attribution-list__item"><div class="attribution__thumbnail"><img class="attribution__thumbnail__image" src="https://encrypted-tbn3.gstatic.com/images?q=tbn:ANd9GcT0kJcdC6QGvPN-SfOoY_cRygwniHQKN4owscCjwRreIai0JnlecTAv-iZBv9ON" alt="Thumbnail for thehideoutrestaurant.com"></div><div class="attribution__details"><p class="attribution__raw-url">https://cdn.thehideoutrestaurant.com/wp-content/uploads/2024/11/70_start-the-day-with-a-delicious-breakfast-at-the-hi-y0Uk0sCQThyBCNeAFjO5UQ-vDmau5vQy-E_pneDDuzTg.webp</p><p class="attribution__title">Source: <a href="https://thehideoutrestaurant.com/" target="_blank" class="attribution__link" rel="noopener noreferrer">thehideoutrestaurant.com</a></p></div></li><li class="attribution-list__item"><div class="attribution__thumbnail"><img class="attribution__thumbnail__image" src="https://encrypted-tbn1.gstatic.com/images?q=tbn:ANd9GcQ_P331g_X80wp-wXTlHyXAwFCopnNLikm3jYmc2wOqOOOxZ-jgxD9WboIgT-B8" alt="Thumbnail for visitfloridakeys.com"></div><div class="attribution__details"><p class="attribution__raw-url">https://visitfloridakeys.com/sites/default/files/styles/scale_1440/public/2025-10/DAN_KeyLargo_09_21_461-Edit.jpg?itok=MM0JZHKI</p><p class="attribution__title">Source: <a href="https://visitfloridakeys.com/experiences/what-were-famous-for/diving-snorkeling/florida-keys-national-marine-sanctuary" target="_blank" class="attribution__link" rel="noopener noreferrer">visitfloridakeys.com</a></p></div></li></ul></div></div></div><div class="slide-container slide-attributions" id="slide-attributions-3"><div class="attribution-safe-zone"><h2 class="slide-title">Image Sources</h2><div class="content-area"><ul class="attribution-list"><li class="attribution-list__item"><div class="attribution__thumbnail"><img class="attribution__thumbnail__image" src="https://encrypted-tbn2.gstatic.com/images?q=tbn:ANd9GcSfANQKmWKTfreXGM0H056r_eyBv0wuJ7JFsJ7NqqYi8AL2ZUL2lx_AWGnMQaHc" alt="Thumbnail for www.marriott.com"></div><div class="attribution__details"><p class="attribution__raw-url">https://cache.marriott.com/content/dam/marriott-renditions/MTHAK/mthak-restaraunt-0093-sq.jpg?downsize=567:*</p><p class="attribution__title">Source: <a href="https://www.marriott.com/en-us/dining/restaurant-bar/mthak-playa-largo-resort-and-spa-autograph-collection/5683314-sol-by-the-sea.mi" target="_blank" class="attribution__link" rel="noopener noreferrer">www.marriott.com</a></p></div></li><li class="attribution-list__item"><div class="attribution__thumbnail"><img class="attribution__thumbnail__image" src="https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcShhN2qvCpx7C87s2XvJSe_YlV4GDYJAbACmWLuG4QAfZ9AXJ1GApnqC3I_KlwR" alt="Thumbnail for www.marker88.net"></div><div class="attribution__details"><p class="attribution__raw-url">https://images.squarespace-cdn.com/content/v1/64289f1ac7d0a64c26b6191c/33cba9d6-9876-4f57-bb0d-106ba3c4a0c0/Marker+88+Sunset.jpg</p><p class="attribution__title">Source: <a href="https://www.marker88.net/events" target="_blank" class="attribution__link" rel="noopener noreferrer">www.marker88.net</a></p></div></li><li class="attribution-list__item"><div class="attribution__thumbnail"><img class="attribution__thumbnail__image" src="https://encrypted-tbn1.gstatic.com/images?q=tbn:ANd9GcTz-Db3tmgoY3dew646f6oiI504UAP6W54pYFpZ71DKGJf72-u8Ry06Y7feM7pB" alt="Thumbnail for www.moradabaykeys.com"></div><div class="attribution__details"><p class="attribution__raw-url">https://moradabaykeys.com/wp-content/uploads/2018/10/pierre-hero-1920x910-1_.jpg</p><p class="attribution__title">Source: <a href="https://www.moradabaykeys.com/dining/pierres-restaurant/" target="_blank" class="attribution__link" rel="noopener noreferrer">www.moradabaykeys.com</a></p></div></li><li class="attribution-list__item"><div class="attribution__thumbnail"><img class="attribution__thumbnail__image" src="https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQXKR5nR3N7d_steRVmpFv2zt4nvOK0po9qAiYphrab_jlA8dkrGlvbDZL3dGMj" alt="Thumbnail for keylargoconchhouse.com"></div><div class="attribution__details"><p class="attribution__raw-url">https://img1.wsimg.com/isteam/ip/f5fe2b18-0609-42a6-9fb7-3cbb1ef954f0/blob-296d6d6.png/:/cr=t:0%25,l:0%25,w:100%25,h:100%25</p><p class="attribution__title">Source: <a href="https://keylargoconchhouse.com/" target="_blank" class="attribution__link" rel="noopener noreferrer">keylargoconchhouse.com</a></p></div></li><li class="attribution-list__item"><div class="attribution__thumbnail"><img class="attribution__thumbnail__image" src="https://encrypted-tbn3.gstatic.com/images?q=tbn:ANd9GcSZvpq8arxUT-SxQfjbsmPMzXWUxjHuozmvpe7YWoxU43s_DJKG6wdbmcJ9nCEf" alt="Thumbnail for www.visittheusa.com"></div><div class="attribution__details"><p class="attribution__raw-url">https://www.visittheusa.com/wp-content/uploads/2026/01/FL_The-Keys_Visit-Florida-Keys_-MC-KL-Family-Paddleboard-C1920px-1.jpg</p><p class="attribution__title">Source: <a href="https://www.visittheusa.com/destinations/florida/the-florida-keys/" target="_blank" class="attribution__link" rel="noopener noreferrer">www.visittheusa.com</a></p></div></li></ul></div></div></div></div></div><script>/**
+ * Fetches an image blob using a method that attempts to bypass CORS issues
+ * by adding 'alr=yes' to the URL and following redirects.
+ * @param {string} urlString
+ * @return {!Promise<!Blob>}
+ */
+async function fetchFifeImageBlobUsingAlr(urlString) {
+  if (urlString.startsWith('blob:') || urlString.startsWith('data:')) {
+    throw new Error('Input URL is already a blob or data URL.');
+  }
+  let url = new URL(urlString, window.location.href);
+  url.searchParams.set('alr', 'yes');
+  for (let i = 0; i < 5; i++) {
+    const response = await fetch(url.toString(), {credentials: 'include'});
+    if (!response.ok) {
+      throw new Error(`Fetch received not OK response: ${response.status}`);
+    }
+    if (!response.headers.get('content-type')?.startsWith('text/plain')) {
+      const blob = await response.blob();
+      if (blob.size > 0 && blob.type.startsWith('image/')) {
+        return blob;
+      }
+      throw new Error('Fetched blob is not a valid image.');
+    }
+    url = new URL(await response.text());
+  }
+  throw new Error('Exceeded maximum number of redirects.');
+}
+
+/**
+ * Updates image sources using ALR.
+ * @return {!Promise<void>}
+ */
+async function updateImageSourcesUsingAlr() {
+  // Use Promise.all to handle all updates concurrently for better performance.
+  await Promise.all(
+      Array.from(document.querySelectorAll('img'), async (img) => {
+        // Only proceed if the img tag has a valid 'src' attribute with a
+        // googleusercontent URL.
+        if (img.src && img.src.includes('googleusercontent')) {
+          try {
+            const blob = await fetchFifeImageBlobUsingAlr(img.src);
+            // Create a new URL from the Blob and set it as the image's source.
+            img.src = URL.createObjectURL(blob);
+          } catch (error) {
+            // Do nothing.
+          }
+        }
+      }));
+}
+
+/**
+ * Updates background images using ALR.
+ * @return {!Promise<void>}
+ */
+async function updateBackgroundImagesUsingAlr() {
+  // Find all elements with a googleusercontent background image.
+  const elementsToProcess =
+      document.querySelectorAll('[style*="googleusercontent"]');
+  const urlRegex = /url\((['"]?)(https?:\/\/.*?googleusercontent.*?)\1\)/;
+
+  await Promise.all(Array.from(elementsToProcess, async (element) => {
+    const backgroundImage = element.style.backgroundImage;
+    const match = backgroundImage.match(urlRegex);
+
+    if (match && match[2]) {
+      const originalUrl = match[2];
+      try {
+        const blob = await fetchFifeImageBlobUsingAlr(originalUrl);
+        const blobUrl = URL.createObjectURL(blob);
+
+        // Directly update the element's style property.
+        element.style.backgroundImage =
+            backgroundImage.replace(originalUrl, blobUrl);
+      } catch (error) {
+        // Do nothing.
+      }
+    }
+  }));
+}
+
+// --- SLIDESHOW LOGIC ---
+/**
+ * Initializes the slideshow UI logic.
+ */
+function initializeSlideshowUi() {
+  const slides = document.querySelectorAll('.slide-container');
+  const prevButton = document.getElementById('prev-slide');
+  const nextButton = document.getElementById('next-slide');
+  const slideCounter = document.getElementById('slide-counter');
+  let currentSlide = 0;
+
+  function updateUi() {
+    slides.forEach((slide, index) => {
+      slide.classList.toggle('active', index === currentSlide);
+    });
+    prevButton.disabled = currentSlide === 0;
+    nextButton.disabled = currentSlide === slides.length - 1;
+    slideCounter.textContent = slideCounter.dataset.format === 'compact'
+        ? `${currentSlide + 1} of ${slides.length}`
+        : `Slide ${currentSlide + 1} of ${slides.length}`;
+  }
+
+  function showNextSlide() {
+    if (currentSlide < slides.length - 1) {
+      currentSlide++;
+      updateUi();
+    }
+  }
+
+  function showPrevSlide() {
+    if (currentSlide > 0) {
+      currentSlide--;
+      updateUi();
+    }
+  }
+
+  nextButton.addEventListener('click', showNextSlide);
+  prevButton.addEventListener('click', showPrevSlide);
+  document.addEventListener('keydown', (e) => {
+    // Don't intercept arrow keys when the user is editing text.
+    const el = e.target;
+    if (el.isContentEditable || el.tagName === 'INPUT' ||
+        el.tagName === 'TEXTAREA') {
+      return;
+    }
+    if (e.key === 'ArrowRight') {
+      showNextSlide();
+    } else if (e.key === 'ArrowLeft') {
+      showPrevSlide();
+    }
+  });
+
+  const themeToggleBtn = document.getElementById('theme-toggle');
+  const darkIcon = document.getElementById('theme-toggle-dark-icon');
+  const lightIcon = document.getElementById('theme-toggle-light-icon');
+  const htmlEl = document.documentElement;
+
+  function setTheme(isDark) {
+    htmlEl.classList.toggle('dark', isDark);
+    darkIcon.classList.toggle('hidden', isDark);
+    lightIcon.classList.toggle('hidden', !isDark);
+    localStorage.setItem('color-theme', isDark ? 'dark' : 'light');
+  }
+  const isDarkMode = localStorage.getItem('color-theme') === 'dark' ||
+      (!('color-theme' in localStorage) &&
+       window.matchMedia('(prefers-color-scheme: dark)').matches);
+  setTheme(isDarkMode);
+  themeToggleBtn.addEventListener(
+      'click', () => setTheme(!htmlEl.classList.contains('dark')));
+
+  function updateScale() {
+    const baseWidth = 1280;
+    const baseHeight = 720;
+    const slideshowWrapper = document.getElementById('slideshow-wrapper');
+    const slideshowHolder = document.getElementById('slideshow-holder');
+
+    // Subtract padding to get the actual content area dimensions.
+    const holderStyle = getComputedStyle(slideshowHolder);
+    const paddingX = parseFloat(holderStyle.paddingLeft) +
+        parseFloat(holderStyle.paddingRight);
+    const paddingY = parseFloat(holderStyle.paddingTop) +
+        parseFloat(holderStyle.paddingBottom);
+    const availableWidth = slideshowHolder.clientWidth - paddingX;
+    const availableHeight = slideshowHolder.clientHeight - paddingY;
+
+    // Calculate the scale ratio based on both width and height.
+    const scaleX = availableWidth / baseWidth;
+    const scaleY = availableHeight / baseHeight;
+
+    // Use the smaller of the two ratios to ensure it fits.
+    const finalScale = Math.min(scaleX, scaleY);
+
+    // CSS zoom scales both visual appearance and layout box size,
+    // unlike transform:scale() which only affects visual rendering.
+    slideshowWrapper.style.zoom = finalScale;
+  }
+
+  updateUi();
+  updateScale();
+  window.addEventListener('resize', updateScale);
+}
+
+document.addEventListener('DOMContentLoaded', async function() {
+  await Promise.all(
+      [updateImageSourcesUsingAlr(), updateBackgroundImagesUsingAlr()]);
+  initializeSlideshowUi();
+});
+</script></body></html>
