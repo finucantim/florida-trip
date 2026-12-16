@@ -1260,31 +1260,79 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
       const imageInput = document.getElementById('image-picker-input');
       let activeDropZone = null;
 
+      // Local photos in assets/ — add filenames here to offer them in the picker
+      const LOCAL_PHOTOS = [];
+
+      function setZoneImage(zone, src, alt) {
+        let img = zone.querySelector('img');
+        if (!img) {
+          img = document.createElement('img');
+          img.style.width = '100%';
+          img.style.height = '100%';
+          img.style.objectFit = 'cover';
+          zone.innerHTML = '';
+          zone.appendChild(img);
+        }
+        img.src = src;
+        img.alt = alt || '';
+      }
+
       function applyImageToZone(zone, file) {
         if (!file || !file.type.startsWith('image/')) return;
         const reader = new FileReader();
         reader.onload = function (e) {
-          let img = zone.querySelector('img');
-          if (!img) {
-            img = document.createElement('img');
-            img.style.width = '100%';
-            img.style.height = '100%';
-            img.style.objectFit = 'cover';
-            zone.innerHTML = '';
-            zone.appendChild(img);
-          }
-          img.src = e.target.result;
-          img.alt = file.name;
+          setZoneImage(zone, e.target.result, file.name);
         };
         reader.readAsDataURL(file);
       }
 
-      document.querySelectorAll('.drop-zone').forEach(function (zone) {
-        zone.title = 'Click or drag & drop an image to replace';
-        zone.addEventListener('click', function () {
-          activeDropZone = zone;
+      let pickerEl = null;
+      function showPhotoPicker(zone) {
+        activeDropZone = zone;
+        if (!LOCAL_PHOTOS.length) {
           imageInput.value = '';
           imageInput.click();
+          return;
+        }
+        if (!pickerEl) {
+          pickerEl = document.createElement('div');
+          pickerEl.style.cssText = 'position:fixed;inset:0;z-index:100000;background:rgba(10,25,28,0.72);display:none;align-items:center;justify-content:center;';
+          const card = document.createElement('div');
+          card.style.cssText = 'background:#FAF8F5;border-radius:16px;padding:24px;max-width:420px;max-height:70vh;overflow:auto;font-family:\'Plus Jakarta Sans\',sans-serif;';
+          const title = document.createElement('p');
+          title.textContent = 'Choose a photo';
+          title.style.cssText = 'font-size:16px;font-weight:700;color:#1E292B;margin:0 0 14px 0;';
+          card.appendChild(title);
+          const uploadBtn = document.createElement('button');
+          uploadBtn.textContent = 'Upload from device…';
+          uploadBtn.style.cssText = 'display:block;width:100%;text-align:left;background:#1B6B72;color:#fff;border:none;border-radius:10px;padding:10px 14px;font-size:14px;font-weight:600;cursor:pointer;margin-bottom:8px;';
+          uploadBtn.addEventListener('click', function () {
+            pickerEl.style.display = 'none';
+            imageInput.value = '';
+            imageInput.click();
+          });
+          card.appendChild(uploadBtn);
+          LOCAL_PHOTOS.forEach(function (name) {
+            const b = document.createElement('button');
+            b.textContent = name;
+            b.style.cssText = 'display:block;width:100%;text-align:left;background:#fff;border:1px solid #E5DFD5;border-radius:10px;padding:10px 14px;font-size:14px;color:#1E292B;cursor:pointer;margin-bottom:8px;';
+            b.addEventListener('click', function () {
+              pickerEl.style.display = 'none';
+              setZoneImage(activeDropZone, '../assets/' + encodeURIComponent(name), name);
+            });
+            card.appendChild(b);
+          });
+          pickerEl.appendChild(card);
+          pickerEl.addEventListener('click', function (e) { if (e.target === pickerEl) pickerEl.style.display = 'none'; });
+          document.body.appendChild(pickerEl);
+        }
+        pickerEl.style.display = 'flex';
+      }
+
+      document.querySelectorAll('.drop-zone').forEach(function (zone) {
+        zone.title = 'Click to pick a photo, or drag & drop an image to replace';
+        zone.addEventListener('click', function () {
+          showPhotoPicker(zone);
         });
         zone.addEventListener('dragover', function (e) {
           e.preventDefault();
@@ -1940,23 +1988,37 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
     </h2>
     <div style="flex-grow:1;min-height:0;">
       <svg viewBox="0 0 1180 480" preserveAspectRatio="xMidYMid meet" style="width:100%;height:100%;display:block;">
-        <defs>
+<defs>
           <marker id="arwD1" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L8,3 L0,6 Z" fill="#FF8A5C"/></marker>
           <marker id="arwD1g" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L8,3 L0,6 Z" fill="#9AA7B0"/></marker>
         </defs>
-        <rect width="1180" height="480" fill="#0E2A31"/>
-        <path d="M895 0 H1180 V480 H1025 C995 415 975 355 962 305 C950 240 946 150 932 80 C925 38 905 8 895 0 Z" fill="#C9B183"/>
-        <text x="1090" y="40" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="13" font-weight="700" letter-spacing="3" fill="#6E5F43">FLORIDA MAINLAND</text>
-        <text x="140" y="345" font-family="Plus Jakarta Sans" font-size="21" font-style="italic" fill="#6FA7B2" opacity="0.9" transform="rotate(-14 140 345)">Florida Bay</text>
-        <text x="1050" y="418" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="17" font-style="italic" fill="#6FA7B2" opacity="0.8">Atlantic Ocean</text>
-        <text x="42" y="50" font-family="Plus Jakarta Sans" font-size="17" font-weight="700" fill="#FAF8F5">N ↑</text>
-        <path d="M880 95 C800 112 742 128 692 152 C642 180 592 215 548 252 C510 284 482 312 448 348 C418 380 388 408 355 430 C340 440 325 450 312 458" fill="none" stroke="#A98F5F" stroke-width="66" stroke-linecap="round"/>
-        <path d="M880 95 C800 112 742 128 692 152 C642 180 592 215 548 252 C510 284 482 312 448 348 C418 380 388 408 355 430 C340 440 325 450 312 458" fill="none" stroke="#DCC79E" stroke-width="54" stroke-linecap="round"/>
-        <circle cx="830" cy="140" r="10" fill="#DCC79E"/><circle cx="762" cy="128" r="8" fill="#DCC79E"/><circle cx="600" cy="222" r="9" fill="#DCC79E"/><circle cx="522" cy="296" r="8" fill="#DCC79E"/><circle cx="470" cy="352" r="8" fill="#DCC79E"/><circle cx="408" cy="398" r="8" fill="#DCC79E"/><circle cx="742" cy="178" r="8" fill="#DCC79E"/><circle cx="586" cy="196" r="7" fill="#DCC79E"/><circle cx="350" cy="468" r="11" fill="#DCC79E"/>
-        <text x="628" y="118" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="15" font-weight="700" letter-spacing="3" fill="#6E5F43" style="paint-order:stroke;stroke:#0E2A31;stroke-width:5;">KEY LARGO</text>
-        <text x="438" y="312" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="14" font-weight="700" letter-spacing="3" fill="#6E5F43" style="paint-order:stroke;stroke:#0E2A31;stroke-width:5;">ISLAMORADA</text>
-        <text x="392" y="414" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="13" font-weight="700" letter-spacing="2" fill="#6E5F43" style="paint-order:stroke;stroke:#0E2A31;stroke-width:5;">MARATHON</text>
-        <text x="292" y="474" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="14" font-weight="700" letter-spacing="2" fill="#6E5F43" style="paint-order:stroke;stroke:#0E2A31;stroke-width:5;">KEY WEST</text>
+<defs>
+  <linearGradient id="waterG" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#0A222B"/><stop offset="1" stop-color="#11424E"/>
+  </linearGradient>
+  <radialGradient id="bayG" cx="0.28" cy="0.72" r="0.75">
+    <stop offset="0" stop-color="#1B5A66" stop-opacity="0.85"/><stop offset="1" stop-color="#1B5A66" stop-opacity="0"/>
+  </radialGradient>
+</defs>
+<rect width="1180" height="480" fill="url(#waterG)"/>
+<ellipse cx="300" cy="370" rx="310" ry="195" fill="url(#bayG)"/>
+<text x="150" y="335" font-family="Plus Jakarta Sans" font-size="30" font-weight="800" font-style="italic" letter-spacing="4" fill="#7FB6C0" opacity="0.55" transform="rotate(-12 150 335)">FLORIDA BAY</text>
+<text x="1060" y="430" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="17" font-weight="700" letter-spacing="4" fill="#7FB6C0" opacity="0.6" font-style="italic">ATLANTIC OCEAN</text>
+<path d="M895 0 H1180 V480 H1040 C1010 415 985 360 970 315 C955 255 950 165 936 95 C928 50 912 15 895 0 Z" fill="#C9B183"/>
+<path d="M1030 60 C1090 60 1140 70 1180 80 L1180 0 L1030 0 Z" fill="#C9B183" opacity="0"/>
+<text x="1090" y="42" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="12" font-weight="700" letter-spacing="3" fill="#7A6A48">FLORIDA MAINLAND</text>
+<path d="M900 95 C820 115 762 132 715 155 C672 178 632 205 592 235 C560 258 528 282 500 310 C468 342 438 370 410 396 C382 420 360 440 340 458" fill="none" stroke="#A98F5F" stroke-width="74" stroke-linecap="round"/>
+<path d="M900 95 C820 115 762 132 715 155 C672 178 632 205 592 235 C560 258 528 282 500 310 C468 342 438 370 410 396 C382 420 360 440 340 458" fill="none" stroke="#DCC79E" stroke-width="58" stroke-linecap="round"/>
+<path d="M900 95 C820 115 762 132 715 155 C672 178 632 205 592 235 C560 258 528 282 500 310 C468 342 438 370 410 396 C382 420 360 440 340 458" fill="none" stroke="#8A7B5C" stroke-width="6" stroke-dasharray="14 10" opacity="0.6"/>
+<circle cx="870" cy="80" r="7" fill="#DCC79E" opacity="0.9"/> <circle cx="848" cy="118" r="6" fill="#DCC79E" opacity="0.9"/> <circle cx="905" cy="130" r="9" fill="#DCC79E" opacity="0.9"/> <circle cx="875" cy="150" r="5" fill="#DCC79E" opacity="0.9"/> <circle cx="790" cy="95" r="8" fill="#DCC79E" opacity="0.9"/> <circle cx="760" cy="160" r="6" fill="#DCC79E" opacity="0.9"/> <circle cx="735" cy="120" r="5" fill="#DCC79E" opacity="0.9"/> <circle cx="700" cy="185" r="7" fill="#DCC79E" opacity="0.9"/> <circle cx="665" cy="150" r="6" fill="#DCC79E" opacity="0.9"/> <circle cx="640" cy="235" r="8" fill="#DCC79E" opacity="0.9"/> <circle cx="610" cy="205" r="5" fill="#DCC79E" opacity="0.9"/> <circle cx="575" cy="290" r="7" fill="#DCC79E" opacity="0.9"/> <circle cx="545" cy="265" r="5" fill="#DCC79E" opacity="0.9"/> <circle cx="515" cy="335" r="6" fill="#DCC79E" opacity="0.9"/> <circle cx="485" cy="295" r="5" fill="#DCC79E" opacity="0.9"/> <circle cx="470" cy="375" r="7" fill="#DCC79E" opacity="0.9"/> <circle cx="445" cy="345" r="5" fill="#DCC79E" opacity="0.9"/> <circle cx="420" cy="430" r="8" fill="#DCC79E" opacity="0.9"/> <circle cx="390" cy="370" r="5" fill="#DCC79E" opacity="0.9"/> <circle cx="368" cy="455" r="7" fill="#DCC79E" opacity="0.9"/> <circle cx="330" cy="420" r="5" fill="#DCC79E" opacity="0.9"/> <circle cx="300" cy="470" r="8" fill="#DCC79E" opacity="0.9"/> <circle cx="275" cy="440" r="5" fill="#DCC79E" opacity="0.9"/> <circle cx="925" cy="175" r="7" fill="#DCC79E" opacity="0.9"/> <circle cx="950" cy="215" r="6" fill="#DCC79E" opacity="0.9"/> <circle cx="860" cy="200" r="5" fill="#DCC79E" opacity="0.9"/> <circle cx="905" cy="260" r="6" fill="#DCC79E" opacity="0.9"/> <circle cx="985" cy="300" r="7" fill="#DCC79E" opacity="0.9"/> <circle cx="820" cy="175" r="6" fill="#DCC79E" opacity="0.9"/> <circle cx="555" cy="240" r="5" fill="#DCC79E" opacity="0.9"/>
+<circle cx="62" cy="76" r="26" fill="none" stroke="#FAF8F5" stroke-opacity="0.35" stroke-width="1.5"/>
+<text x="62" y="60" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="13" font-weight="700" fill="#FAF8F5" opacity="0.7">N</text>
+<text x="62" y="92" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="10" fill="#FAF8F5" opacity="0.5">&#8593;</text>
+<text x="628" y="112" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="15" font-weight="700" letter-spacing="3" fill="#6E5F43" style="paint-order:stroke;stroke:#11424E;stroke-width:6;">KEY LARGO</text>
+<text x="512" y="362" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="14" font-weight="700" letter-spacing="3" fill="#6E5F43" style="paint-order:stroke;stroke:#11424E;stroke-width:6;">ISLAMORADA</text>
+<text x="398" y="432" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="13" font-weight="700" letter-spacing="2" fill="#6E5F43" style="paint-order:stroke;stroke:#11424E;stroke-width:6;">MARATHON</text>
+<text x="288" y="478" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="14" font-weight="700" letter-spacing="2" fill="#6E5F43" style="paint-order:stroke;stroke:#11424E;stroke-width:6;">KEY WEST</text>
+
         <path d="M1045 10 C1010 2 980 12 952 34 C942 44 946 62 950 80" fill="none" stroke="#9AA7B0" stroke-width="3" stroke-dasharray="7 6" marker-end="url(#arwD1g)"/>
         <text x="1012" y="16" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="13" font-weight="600" fill="#D7E0E6" style="paint-order:stroke;stroke:#0E2A31;stroke-width:4;">✈ CLE → FLL · lands 10:55</text>
         <path d="M930 110 C905 118 885 128 874 136" fill="none" stroke="#FF8A5C" stroke-width="5" marker-end="url(#arwD1)"/>
@@ -1992,21 +2054,36 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
     </h2>
     <div style="flex-grow:1;min-height:0;">
       <svg viewBox="0 0 1180 480" preserveAspectRatio="xMidYMid meet" style="width:100%;height:100%;display:block;">
-        <defs>
+<defs>
           <marker id="arwD2" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L8,3 L0,6 Z" fill="#4CC9C0"/></marker>
         </defs>
-        <rect width="1180" height="480" fill="#0E2A31"/>
-        <path d="M895 0 H1180 V480 H1025 C995 415 975 355 962 305 C950 240 946 150 932 80 C925 38 905 8 895 0 Z" fill="#C9B183"/>
-        <text x="140" y="345" font-family="Plus Jakarta Sans" font-size="21" font-style="italic" fill="#6FA7B2" opacity="0.9" transform="rotate(-14 140 345)">Florida Bay</text>
-        <text x="1050" y="418" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="17" font-style="italic" fill="#6FA7B2" opacity="0.8">Atlantic Ocean</text>
-        <text x="42" y="50" font-family="Plus Jakarta Sans" font-size="17" font-weight="700" fill="#FAF8F5">N ↑</text>
-        <path d="M880 95 C800 112 742 128 692 152 C642 180 592 215 548 252 C510 284 482 312 448 348 C418 380 388 408 355 430 C340 440 325 450 312 458" fill="none" stroke="#A98F5F" stroke-width="66" stroke-linecap="round"/>
-        <path d="M880 95 C800 112 742 128 692 152 C642 180 592 215 548 252 C510 284 482 312 448 348 C418 380 388 408 355 430 C340 440 325 450 312 458" fill="none" stroke="#DCC79E" stroke-width="54" stroke-linecap="round"/>
-        <circle cx="830" cy="140" r="10" fill="#DCC79E"/><circle cx="762" cy="128" r="8" fill="#DCC79E"/><circle cx="600" cy="222" r="9" fill="#DCC79E"/><circle cx="522" cy="296" r="8" fill="#DCC79E"/><circle cx="470" cy="352" r="8" fill="#DCC79E"/><circle cx="408" cy="398" r="8" fill="#DCC79E"/><circle cx="742" cy="178" r="8" fill="#DCC79E"/><circle cx="586" cy="196" r="7" fill="#DCC79E"/><circle cx="350" cy="468" r="11" fill="#DCC79E"/>
-        <text x="628" y="118" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="15" font-weight="700" letter-spacing="3" fill="#6E5F43" style="paint-order:stroke;stroke:#0E2A31;stroke-width:5;">KEY LARGO</text>
-        <text x="438" y="312" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="14" font-weight="700" letter-spacing="3" fill="#6E5F43" style="paint-order:stroke;stroke:#0E2A31;stroke-width:5;">ISLAMORADA</text>
-        <text x="392" y="414" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="13" font-weight="700" letter-spacing="2" fill="#6E5F43" style="paint-order:stroke;stroke:#0E2A31;stroke-width:5;">MARATHON</text>
-        <text x="292" y="474" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="14" font-weight="700" letter-spacing="2" fill="#6E5F43" style="paint-order:stroke;stroke:#0E2A31;stroke-width:5;">KEY WEST</text>
+<defs>
+  <linearGradient id="waterG" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#0A222B"/><stop offset="1" stop-color="#11424E"/>
+  </linearGradient>
+  <radialGradient id="bayG" cx="0.28" cy="0.72" r="0.75">
+    <stop offset="0" stop-color="#1B5A66" stop-opacity="0.85"/><stop offset="1" stop-color="#1B5A66" stop-opacity="0"/>
+  </radialGradient>
+</defs>
+<rect width="1180" height="480" fill="url(#waterG)"/>
+<ellipse cx="300" cy="370" rx="310" ry="195" fill="url(#bayG)"/>
+<text x="150" y="335" font-family="Plus Jakarta Sans" font-size="30" font-weight="800" font-style="italic" letter-spacing="4" fill="#7FB6C0" opacity="0.55" transform="rotate(-12 150 335)">FLORIDA BAY</text>
+<text x="1060" y="430" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="17" font-weight="700" letter-spacing="4" fill="#7FB6C0" opacity="0.6" font-style="italic">ATLANTIC OCEAN</text>
+<path d="M895 0 H1180 V480 H1040 C1010 415 985 360 970 315 C955 255 950 165 936 95 C928 50 912 15 895 0 Z" fill="#C9B183"/>
+<path d="M1030 60 C1090 60 1140 70 1180 80 L1180 0 L1030 0 Z" fill="#C9B183" opacity="0"/>
+<text x="1090" y="42" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="12" font-weight="700" letter-spacing="3" fill="#7A6A48">FLORIDA MAINLAND</text>
+<path d="M900 95 C820 115 762 132 715 155 C672 178 632 205 592 235 C560 258 528 282 500 310 C468 342 438 370 410 396 C382 420 360 440 340 458" fill="none" stroke="#A98F5F" stroke-width="74" stroke-linecap="round"/>
+<path d="M900 95 C820 115 762 132 715 155 C672 178 632 205 592 235 C560 258 528 282 500 310 C468 342 438 370 410 396 C382 420 360 440 340 458" fill="none" stroke="#DCC79E" stroke-width="58" stroke-linecap="round"/>
+<path d="M900 95 C820 115 762 132 715 155 C672 178 632 205 592 235 C560 258 528 282 500 310 C468 342 438 370 410 396 C382 420 360 440 340 458" fill="none" stroke="#8A7B5C" stroke-width="6" stroke-dasharray="14 10" opacity="0.6"/>
+<circle cx="870" cy="80" r="7" fill="#DCC79E" opacity="0.9"/> <circle cx="848" cy="118" r="6" fill="#DCC79E" opacity="0.9"/> <circle cx="905" cy="130" r="9" fill="#DCC79E" opacity="0.9"/> <circle cx="875" cy="150" r="5" fill="#DCC79E" opacity="0.9"/> <circle cx="790" cy="95" r="8" fill="#DCC79E" opacity="0.9"/> <circle cx="760" cy="160" r="6" fill="#DCC79E" opacity="0.9"/> <circle cx="735" cy="120" r="5" fill="#DCC79E" opacity="0.9"/> <circle cx="700" cy="185" r="7" fill="#DCC79E" opacity="0.9"/> <circle cx="665" cy="150" r="6" fill="#DCC79E" opacity="0.9"/> <circle cx="640" cy="235" r="8" fill="#DCC79E" opacity="0.9"/> <circle cx="610" cy="205" r="5" fill="#DCC79E" opacity="0.9"/> <circle cx="575" cy="290" r="7" fill="#DCC79E" opacity="0.9"/> <circle cx="545" cy="265" r="5" fill="#DCC79E" opacity="0.9"/> <circle cx="515" cy="335" r="6" fill="#DCC79E" opacity="0.9"/> <circle cx="485" cy="295" r="5" fill="#DCC79E" opacity="0.9"/> <circle cx="470" cy="375" r="7" fill="#DCC79E" opacity="0.9"/> <circle cx="445" cy="345" r="5" fill="#DCC79E" opacity="0.9"/> <circle cx="420" cy="430" r="8" fill="#DCC79E" opacity="0.9"/> <circle cx="390" cy="370" r="5" fill="#DCC79E" opacity="0.9"/> <circle cx="368" cy="455" r="7" fill="#DCC79E" opacity="0.9"/> <circle cx="330" cy="420" r="5" fill="#DCC79E" opacity="0.9"/> <circle cx="300" cy="470" r="8" fill="#DCC79E" opacity="0.9"/> <circle cx="275" cy="440" r="5" fill="#DCC79E" opacity="0.9"/> <circle cx="925" cy="175" r="7" fill="#DCC79E" opacity="0.9"/> <circle cx="950" cy="215" r="6" fill="#DCC79E" opacity="0.9"/> <circle cx="860" cy="200" r="5" fill="#DCC79E" opacity="0.9"/> <circle cx="905" cy="260" r="6" fill="#DCC79E" opacity="0.9"/> <circle cx="985" cy="300" r="7" fill="#DCC79E" opacity="0.9"/> <circle cx="820" cy="175" r="6" fill="#DCC79E" opacity="0.9"/> <circle cx="555" cy="240" r="5" fill="#DCC79E" opacity="0.9"/>
+<circle cx="62" cy="76" r="26" fill="none" stroke="#FAF8F5" stroke-opacity="0.35" stroke-width="1.5"/>
+<text x="62" y="60" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="13" font-weight="700" fill="#FAF8F5" opacity="0.7">N</text>
+<text x="62" y="92" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="10" fill="#FAF8F5" opacity="0.5">&#8593;</text>
+<text x="628" y="112" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="15" font-weight="700" letter-spacing="3" fill="#6E5F43" style="paint-order:stroke;stroke:#11424E;stroke-width:6;">KEY LARGO</text>
+<text x="512" y="362" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="14" font-weight="700" letter-spacing="3" fill="#6E5F43" style="paint-order:stroke;stroke:#11424E;stroke-width:6;">ISLAMORADA</text>
+<text x="398" y="432" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="13" font-weight="700" letter-spacing="2" fill="#6E5F43" style="paint-order:stroke;stroke:#11424E;stroke-width:6;">MARATHON</text>
+<text x="288" y="478" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="14" font-weight="700" letter-spacing="2" fill="#6E5F43" style="paint-order:stroke;stroke:#11424E;stroke-width:6;">KEY WEST</text>
+
         <path d="M632 200 C602 240 580 262 562 280" fill="none" stroke="#4CC9C0" stroke-width="4" stroke-dasharray="8 6" marker-end="url(#arwD2)"/>
         <text x="540" y="318" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="12" font-weight="700" fill="#BFF0EE" style="paint-order:stroke;stroke:#0E2A31;stroke-width:4;">mangrove kayak · ~4 hrs</text>
         <path d="M628 196 C585 238 540 266 502 286 C488 292 478 296 472 299" fill="none" stroke="#4CC9C0" stroke-width="5" marker-end="url(#arwD2)"/>
@@ -2041,21 +2118,36 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
     </h2>
     <div style="flex-grow:1;min-height:0;">
       <svg viewBox="0 0 1180 480" preserveAspectRatio="xMidYMid meet" style="width:100%;height:100%;display:block;">
-        <defs>
+<defs>
           <marker id="arwD3" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L8,3 L0,6 Z" fill="#E8B64C"/></marker>
         </defs>
-        <rect width="1180" height="480" fill="#0E2A31"/>
-        <path d="M895 0 H1180 V480 H1025 C995 415 975 355 962 305 C950 240 946 150 932 80 C925 38 905 8 895 0 Z" fill="#C9B183"/>
-        <text x="140" y="345" font-family="Plus Jakarta Sans" font-size="21" font-style="italic" fill="#6FA7B2" opacity="0.9" transform="rotate(-14 140 345)">Florida Bay</text>
-        <text x="1050" y="418" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="17" font-style="italic" fill="#6FA7B2" opacity="0.8">Atlantic Ocean</text>
-        <text x="42" y="50" font-family="Plus Jakarta Sans" font-size="17" font-weight="700" fill="#FAF8F5">N ↑</text>
-        <path d="M880 95 C800 112 742 128 692 152 C642 180 592 215 548 252 C510 284 482 312 448 348 C418 380 388 408 355 430 C340 440 325 450 312 458" fill="none" stroke="#A98F5F" stroke-width="66" stroke-linecap="round"/>
-        <path d="M880 95 C800 112 742 128 692 152 C642 180 592 215 548 252 C510 284 482 312 448 348 C418 380 388 408 355 430 C340 440 325 450 312 458" fill="none" stroke="#DCC79E" stroke-width="54" stroke-linecap="round"/>
-        <circle cx="830" cy="140" r="10" fill="#DCC79E"/><circle cx="762" cy="128" r="8" fill="#DCC79E"/><circle cx="600" cy="222" r="9" fill="#DCC79E"/><circle cx="522" cy="296" r="8" fill="#DCC79E"/><circle cx="470" cy="352" r="8" fill="#DCC79E"/><circle cx="408" cy="398" r="8" fill="#DCC79E"/><circle cx="742" cy="178" r="8" fill="#DCC79E"/><circle cx="586" cy="196" r="7" fill="#DCC79E"/><circle cx="350" cy="468" r="11" fill="#DCC79E"/>
-        <text x="628" y="118" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="15" font-weight="700" letter-spacing="3" fill="#6E5F43" style="paint-order:stroke;stroke:#0E2A31;stroke-width:5;">KEY LARGO</text>
-        <text x="438" y="312" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="14" font-weight="700" letter-spacing="3" fill="#6E5F43" style="paint-order:stroke;stroke:#0E2A31;stroke-width:5;">ISLAMORADA</text>
-        <text x="392" y="414" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="13" font-weight="700" letter-spacing="2" fill="#6E5F43" style="paint-order:stroke;stroke:#0E2A31;stroke-width:5;">MARATHON</text>
-        <text x="292" y="474" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="14" font-weight="700" letter-spacing="2" fill="#6E5F43" style="paint-order:stroke;stroke:#0E2A31;stroke-width:5;">KEY WEST</text>
+<defs>
+  <linearGradient id="waterG" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#0A222B"/><stop offset="1" stop-color="#11424E"/>
+  </linearGradient>
+  <radialGradient id="bayG" cx="0.28" cy="0.72" r="0.75">
+    <stop offset="0" stop-color="#1B5A66" stop-opacity="0.85"/><stop offset="1" stop-color="#1B5A66" stop-opacity="0"/>
+  </radialGradient>
+</defs>
+<rect width="1180" height="480" fill="url(#waterG)"/>
+<ellipse cx="300" cy="370" rx="310" ry="195" fill="url(#bayG)"/>
+<text x="150" y="335" font-family="Plus Jakarta Sans" font-size="30" font-weight="800" font-style="italic" letter-spacing="4" fill="#7FB6C0" opacity="0.55" transform="rotate(-12 150 335)">FLORIDA BAY</text>
+<text x="1060" y="430" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="17" font-weight="700" letter-spacing="4" fill="#7FB6C0" opacity="0.6" font-style="italic">ATLANTIC OCEAN</text>
+<path d="M895 0 H1180 V480 H1040 C1010 415 985 360 970 315 C955 255 950 165 936 95 C928 50 912 15 895 0 Z" fill="#C9B183"/>
+<path d="M1030 60 C1090 60 1140 70 1180 80 L1180 0 L1030 0 Z" fill="#C9B183" opacity="0"/>
+<text x="1090" y="42" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="12" font-weight="700" letter-spacing="3" fill="#7A6A48">FLORIDA MAINLAND</text>
+<path d="M900 95 C820 115 762 132 715 155 C672 178 632 205 592 235 C560 258 528 282 500 310 C468 342 438 370 410 396 C382 420 360 440 340 458" fill="none" stroke="#A98F5F" stroke-width="74" stroke-linecap="round"/>
+<path d="M900 95 C820 115 762 132 715 155 C672 178 632 205 592 235 C560 258 528 282 500 310 C468 342 438 370 410 396 C382 420 360 440 340 458" fill="none" stroke="#DCC79E" stroke-width="58" stroke-linecap="round"/>
+<path d="M900 95 C820 115 762 132 715 155 C672 178 632 205 592 235 C560 258 528 282 500 310 C468 342 438 370 410 396 C382 420 360 440 340 458" fill="none" stroke="#8A7B5C" stroke-width="6" stroke-dasharray="14 10" opacity="0.6"/>
+<circle cx="870" cy="80" r="7" fill="#DCC79E" opacity="0.9"/> <circle cx="848" cy="118" r="6" fill="#DCC79E" opacity="0.9"/> <circle cx="905" cy="130" r="9" fill="#DCC79E" opacity="0.9"/> <circle cx="875" cy="150" r="5" fill="#DCC79E" opacity="0.9"/> <circle cx="790" cy="95" r="8" fill="#DCC79E" opacity="0.9"/> <circle cx="760" cy="160" r="6" fill="#DCC79E" opacity="0.9"/> <circle cx="735" cy="120" r="5" fill="#DCC79E" opacity="0.9"/> <circle cx="700" cy="185" r="7" fill="#DCC79E" opacity="0.9"/> <circle cx="665" cy="150" r="6" fill="#DCC79E" opacity="0.9"/> <circle cx="640" cy="235" r="8" fill="#DCC79E" opacity="0.9"/> <circle cx="610" cy="205" r="5" fill="#DCC79E" opacity="0.9"/> <circle cx="575" cy="290" r="7" fill="#DCC79E" opacity="0.9"/> <circle cx="545" cy="265" r="5" fill="#DCC79E" opacity="0.9"/> <circle cx="515" cy="335" r="6" fill="#DCC79E" opacity="0.9"/> <circle cx="485" cy="295" r="5" fill="#DCC79E" opacity="0.9"/> <circle cx="470" cy="375" r="7" fill="#DCC79E" opacity="0.9"/> <circle cx="445" cy="345" r="5" fill="#DCC79E" opacity="0.9"/> <circle cx="420" cy="430" r="8" fill="#DCC79E" opacity="0.9"/> <circle cx="390" cy="370" r="5" fill="#DCC79E" opacity="0.9"/> <circle cx="368" cy="455" r="7" fill="#DCC79E" opacity="0.9"/> <circle cx="330" cy="420" r="5" fill="#DCC79E" opacity="0.9"/> <circle cx="300" cy="470" r="8" fill="#DCC79E" opacity="0.9"/> <circle cx="275" cy="440" r="5" fill="#DCC79E" opacity="0.9"/> <circle cx="925" cy="175" r="7" fill="#DCC79E" opacity="0.9"/> <circle cx="950" cy="215" r="6" fill="#DCC79E" opacity="0.9"/> <circle cx="860" cy="200" r="5" fill="#DCC79E" opacity="0.9"/> <circle cx="905" cy="260" r="6" fill="#DCC79E" opacity="0.9"/> <circle cx="985" cy="300" r="7" fill="#DCC79E" opacity="0.9"/> <circle cx="820" cy="175" r="6" fill="#DCC79E" opacity="0.9"/> <circle cx="555" cy="240" r="5" fill="#DCC79E" opacity="0.9"/>
+<circle cx="62" cy="76" r="26" fill="none" stroke="#FAF8F5" stroke-opacity="0.35" stroke-width="1.5"/>
+<text x="62" y="60" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="13" font-weight="700" fill="#FAF8F5" opacity="0.7">N</text>
+<text x="62" y="92" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="10" fill="#FAF8F5" opacity="0.5">&#8593;</text>
+<text x="628" y="112" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="15" font-weight="700" letter-spacing="3" fill="#6E5F43" style="paint-order:stroke;stroke:#11424E;stroke-width:6;">KEY LARGO</text>
+<text x="512" y="362" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="14" font-weight="700" letter-spacing="3" fill="#6E5F43" style="paint-order:stroke;stroke:#11424E;stroke-width:6;">ISLAMORADA</text>
+<text x="398" y="432" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="13" font-weight="700" letter-spacing="2" fill="#6E5F43" style="paint-order:stroke;stroke:#11424E;stroke-width:6;">MARATHON</text>
+<text x="288" y="478" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="14" font-weight="700" letter-spacing="2" fill="#6E5F43" style="paint-order:stroke;stroke:#11424E;stroke-width:6;">KEY WEST</text>
+
         <path d="M640 190 C608 226 578 256 548 276 C534 284 522 288 517 290" fill="none" stroke="#E8B64C" stroke-width="5" marker-end="url(#arwD3)"/>
         <text x="578" y="246" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="12" font-weight="700" fill="#F7DCA0" style="paint-order:stroke;stroke:#0E2A31;stroke-width:4;">~30 min drive</text>
         <path d="M520 286 C580 244 645 200 690 160 C698 152 704 146 709 142" fill="none" stroke="#E8B64C" stroke-width="5" marker-end="url(#arwD3)"/>
@@ -2094,23 +2186,37 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
     </h2>
     <div style="flex-grow:1;min-height:0;">
       <svg viewBox="0 0 1180 480" preserveAspectRatio="xMidYMid meet" style="width:100%;height:100%;display:block;">
-        <defs>
+<defs>
           <marker id="arwD4" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L8,3 L0,6 Z" fill="#B79CFF"/></marker>
           <marker id="arwD4g" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L8,3 L0,6 Z" fill="#9AA7B0"/></marker>
         </defs>
-        <rect width="1180" height="480" fill="#0E2A31"/>
-        <path d="M895 0 H1180 V480 H1025 C995 415 975 355 962 305 C950 240 946 150 932 80 C925 38 905 8 895 0 Z" fill="#C9B183"/>
-        <text x="1090" y="40" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="13" font-weight="700" letter-spacing="3" fill="#6E5F43">FLORIDA MAINLAND</text>
-        <text x="140" y="345" font-family="Plus Jakarta Sans" font-size="21" font-style="italic" fill="#6FA7B2" opacity="0.9" transform="rotate(-14 140 345)">Florida Bay</text>
-        <text x="1050" y="418" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="17" font-style="italic" fill="#6FA7B2" opacity="0.8">Atlantic Ocean</text>
-        <text x="42" y="50" font-family="Plus Jakarta Sans" font-size="17" font-weight="700" fill="#FAF8F5">N ↑</text>
-        <path d="M880 95 C800 112 742 128 692 152 C642 180 592 215 548 252 C510 284 482 312 448 348 C418 380 388 408 355 430 C340 440 325 450 312 458" fill="none" stroke="#A98F5F" stroke-width="66" stroke-linecap="round"/>
-        <path d="M880 95 C800 112 742 128 692 152 C642 180 592 215 548 252 C510 284 482 312 448 348 C418 380 388 408 355 430 C340 440 325 450 312 458" fill="none" stroke="#DCC79E" stroke-width="54" stroke-linecap="round"/>
-        <circle cx="830" cy="140" r="10" fill="#DCC79E"/><circle cx="762" cy="128" r="8" fill="#DCC79E"/><circle cx="600" cy="222" r="9" fill="#DCC79E"/><circle cx="522" cy="296" r="8" fill="#DCC79E"/><circle cx="470" cy="352" r="8" fill="#DCC79E"/><circle cx="408" cy="398" r="8" fill="#DCC79E"/><circle cx="742" cy="178" r="8" fill="#DCC79E"/><circle cx="586" cy="196" r="7" fill="#DCC79E"/><circle cx="350" cy="468" r="11" fill="#DCC79E"/>
-        <text x="628" y="118" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="15" font-weight="700" letter-spacing="3" fill="#6E5F43" style="paint-order:stroke;stroke:#0E2A31;stroke-width:5;">KEY LARGO</text>
-        <text x="438" y="312" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="14" font-weight="700" letter-spacing="3" fill="#6E5F43" style="paint-order:stroke;stroke:#0E2A31;stroke-width:5;">ISLAMORADA</text>
-        <text x="392" y="414" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="13" font-weight="700" letter-spacing="2" fill="#6E5F43" style="paint-order:stroke;stroke:#0E2A31;stroke-width:5;">MARATHON</text>
-        <text x="292" y="474" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="14" font-weight="700" letter-spacing="2" fill="#6E5F43" style="paint-order:stroke;stroke:#0E2A31;stroke-width:5;">KEY WEST</text>
+<defs>
+  <linearGradient id="waterG" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#0A222B"/><stop offset="1" stop-color="#11424E"/>
+  </linearGradient>
+  <radialGradient id="bayG" cx="0.28" cy="0.72" r="0.75">
+    <stop offset="0" stop-color="#1B5A66" stop-opacity="0.85"/><stop offset="1" stop-color="#1B5A66" stop-opacity="0"/>
+  </radialGradient>
+</defs>
+<rect width="1180" height="480" fill="url(#waterG)"/>
+<ellipse cx="300" cy="370" rx="310" ry="195" fill="url(#bayG)"/>
+<text x="150" y="335" font-family="Plus Jakarta Sans" font-size="30" font-weight="800" font-style="italic" letter-spacing="4" fill="#7FB6C0" opacity="0.55" transform="rotate(-12 150 335)">FLORIDA BAY</text>
+<text x="1060" y="430" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="17" font-weight="700" letter-spacing="4" fill="#7FB6C0" opacity="0.6" font-style="italic">ATLANTIC OCEAN</text>
+<path d="M895 0 H1180 V480 H1040 C1010 415 985 360 970 315 C955 255 950 165 936 95 C928 50 912 15 895 0 Z" fill="#C9B183"/>
+<path d="M1030 60 C1090 60 1140 70 1180 80 L1180 0 L1030 0 Z" fill="#C9B183" opacity="0"/>
+<text x="1090" y="42" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="12" font-weight="700" letter-spacing="3" fill="#7A6A48">FLORIDA MAINLAND</text>
+<path d="M900 95 C820 115 762 132 715 155 C672 178 632 205 592 235 C560 258 528 282 500 310 C468 342 438 370 410 396 C382 420 360 440 340 458" fill="none" stroke="#A98F5F" stroke-width="74" stroke-linecap="round"/>
+<path d="M900 95 C820 115 762 132 715 155 C672 178 632 205 592 235 C560 258 528 282 500 310 C468 342 438 370 410 396 C382 420 360 440 340 458" fill="none" stroke="#DCC79E" stroke-width="58" stroke-linecap="round"/>
+<path d="M900 95 C820 115 762 132 715 155 C672 178 632 205 592 235 C560 258 528 282 500 310 C468 342 438 370 410 396 C382 420 360 440 340 458" fill="none" stroke="#8A7B5C" stroke-width="6" stroke-dasharray="14 10" opacity="0.6"/>
+<circle cx="870" cy="80" r="7" fill="#DCC79E" opacity="0.9"/> <circle cx="848" cy="118" r="6" fill="#DCC79E" opacity="0.9"/> <circle cx="905" cy="130" r="9" fill="#DCC79E" opacity="0.9"/> <circle cx="875" cy="150" r="5" fill="#DCC79E" opacity="0.9"/> <circle cx="790" cy="95" r="8" fill="#DCC79E" opacity="0.9"/> <circle cx="760" cy="160" r="6" fill="#DCC79E" opacity="0.9"/> <circle cx="735" cy="120" r="5" fill="#DCC79E" opacity="0.9"/> <circle cx="700" cy="185" r="7" fill="#DCC79E" opacity="0.9"/> <circle cx="665" cy="150" r="6" fill="#DCC79E" opacity="0.9"/> <circle cx="640" cy="235" r="8" fill="#DCC79E" opacity="0.9"/> <circle cx="610" cy="205" r="5" fill="#DCC79E" opacity="0.9"/> <circle cx="575" cy="290" r="7" fill="#DCC79E" opacity="0.9"/> <circle cx="545" cy="265" r="5" fill="#DCC79E" opacity="0.9"/> <circle cx="515" cy="335" r="6" fill="#DCC79E" opacity="0.9"/> <circle cx="485" cy="295" r="5" fill="#DCC79E" opacity="0.9"/> <circle cx="470" cy="375" r="7" fill="#DCC79E" opacity="0.9"/> <circle cx="445" cy="345" r="5" fill="#DCC79E" opacity="0.9"/> <circle cx="420" cy="430" r="8" fill="#DCC79E" opacity="0.9"/> <circle cx="390" cy="370" r="5" fill="#DCC79E" opacity="0.9"/> <circle cx="368" cy="455" r="7" fill="#DCC79E" opacity="0.9"/> <circle cx="330" cy="420" r="5" fill="#DCC79E" opacity="0.9"/> <circle cx="300" cy="470" r="8" fill="#DCC79E" opacity="0.9"/> <circle cx="275" cy="440" r="5" fill="#DCC79E" opacity="0.9"/> <circle cx="925" cy="175" r="7" fill="#DCC79E" opacity="0.9"/> <circle cx="950" cy="215" r="6" fill="#DCC79E" opacity="0.9"/> <circle cx="860" cy="200" r="5" fill="#DCC79E" opacity="0.9"/> <circle cx="905" cy="260" r="6" fill="#DCC79E" opacity="0.9"/> <circle cx="985" cy="300" r="7" fill="#DCC79E" opacity="0.9"/> <circle cx="820" cy="175" r="6" fill="#DCC79E" opacity="0.9"/> <circle cx="555" cy="240" r="5" fill="#DCC79E" opacity="0.9"/>
+<circle cx="62" cy="76" r="26" fill="none" stroke="#FAF8F5" stroke-opacity="0.35" stroke-width="1.5"/>
+<text x="62" y="60" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="13" font-weight="700" fill="#FAF8F5" opacity="0.7">N</text>
+<text x="62" y="92" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="10" fill="#FAF8F5" opacity="0.5">&#8593;</text>
+<text x="628" y="112" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="15" font-weight="700" letter-spacing="3" fill="#6E5F43" style="paint-order:stroke;stroke:#11424E;stroke-width:6;">KEY LARGO</text>
+<text x="512" y="362" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="14" font-weight="700" letter-spacing="3" fill="#6E5F43" style="paint-order:stroke;stroke:#11424E;stroke-width:6;">ISLAMORADA</text>
+<text x="398" y="432" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="13" font-weight="700" letter-spacing="2" fill="#6E5F43" style="paint-order:stroke;stroke:#11424E;stroke-width:6;">MARATHON</text>
+<text x="288" y="478" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="14" font-weight="700" letter-spacing="2" fill="#6E5F43" style="paint-order:stroke;stroke:#11424E;stroke-width:6;">KEY WEST</text>
+
         <path d="M654 184 C660 178 666 173 672 170" fill="none" stroke="#B79CFF" stroke-width="5" marker-end="url(#arwD4)"/>
         <text x="640" y="160" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="11" font-weight="700" fill="#D9CCFF" style="paint-order:stroke;stroke:#0E2A31;stroke-width:4;">10 min drive</text>
         <path d="M672 174 C666 180 664 188 664 196" fill="none" stroke="#B79CFF" stroke-width="3" stroke-dasharray="5 5" marker-end="url(#arwD4)"/>
@@ -2142,7 +2248,7 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
     </h2>
     <div style="flex-grow:1;display:grid;grid-template-columns:1fr 1fr;gap:32px;min-height:0;">
       <div>
-        <p contenteditable="true" style="font-size:13px;font-weight:700;color:#1B6B72;letter-spacing:0.12em;text-transform:uppercase;margin:0 0 12px 0;border-bottom:2px solid #D97757;padding-bottom:6px;">Traveler A</p>
+        <p contenteditable="true" style="font-size:13px;font-weight:700;color:#1B6B72;letter-spacing:0.12em;text-transform:uppercase;margin:0 0 12px 0;border-bottom:2px solid #D97757;padding-bottom:6px;">Tim</p>
         <div style="margin-bottom:11px;"><p style="font-size:11px;font-weight:700;color:#D97757;letter-spacing:0.08em;text-transform:uppercase;margin:0 0 2px 0;">Flight CLE→FLL</p><p style="font-size:14px;color:#1E292B;line-height:1.4;margin:0;">black leggings, white tee, light layer, slip-on shoes</p></div>
         <div style="margin-bottom:11px;"><p style="font-size:11px;font-weight:700;color:#D97757;letter-spacing:0.08em;text-transform:uppercase;margin:0 0 2px 0;">Wine stop &amp; drive</p><p style="font-size:14px;color:#1E292B;line-height:1.4;margin:0;">chino shorts, polo, sunglasses</p></div>
         <div style="margin-bottom:11px;"><p style="font-size:11px;font-weight:700;color:#D97757;letter-spacing:0.08em;text-transform:uppercase;margin:0 0 2px 0;">Dry Rocks lunch</p><p style="font-size:14px;color:#1E292B;line-height:1.4;margin:0;">tee + board shorts, flip-flops</p></div>
@@ -2150,7 +2256,7 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
         <div style="margin-bottom:11px;"><p style="font-size:11px;font-weight:700;color:#D97757;letter-spacing:0.08em;text-transform:uppercase;margin:0 0 2px 0;">Calusa dinner</p><p style="font-size:14px;color:#1E292B;line-height:1.4;margin:0;">button-down, chinos, leather sandals</p></div>
       </div>
       <div>
-        <p contenteditable="true" style="font-size:13px;font-weight:700;color:#1B6B72;letter-spacing:0.12em;text-transform:uppercase;margin:0 0 12px 0;border-bottom:2px solid #D97757;padding-bottom:6px;">Traveler B</p>
+        <p contenteditable="true" style="font-size:13px;font-weight:700;color:#1B6B72;letter-spacing:0.12em;text-transform:uppercase;margin:0 0 12px 0;border-bottom:2px solid #D97757;padding-bottom:6px;">Alivia</p>
         <div style="margin-bottom:11px;"><p style="font-size:11px;font-weight:700;color:#D97757;letter-spacing:0.08em;text-transform:uppercase;margin:0 0 2px 0;">Flight CLE→FLL</p><p style="font-size:14px;color:#1E292B;line-height:1.4;margin:0;">flowy midi dress, cardigan, slip-on sandals</p></div>
         <div style="margin-bottom:11px;"><p style="font-size:11px;font-weight:700;color:#D97757;letter-spacing:0.08em;text-transform:uppercase;margin:0 0 2px 0;">Wine stop &amp; drive</p><p style="font-size:14px;color:#1E292B;line-height:1.4;margin:0;">sundress, flat sandals, tote</p></div>
         <div style="margin-bottom:11px;"><p style="font-size:11px;font-weight:700;color:#D97757;letter-spacing:0.08em;text-transform:uppercase;margin:0 0 2px 0;">Dry Rocks lunch</p><p style="font-size:14px;color:#1E292B;line-height:1.4;margin:0;">swim cover-up over bikini</p></div>
@@ -2169,7 +2275,7 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
     </h2>
     <div style="flex-grow:1;display:grid;grid-template-columns:1fr 1fr;gap:32px;min-height:0;">
       <div>
-        <p contenteditable="true" style="font-size:13px;font-weight:700;color:#1B6B72;letter-spacing:0.12em;text-transform:uppercase;margin:0 0 12px 0;border-bottom:2px solid #4CC9C0;padding-bottom:6px;">Traveler A</p>
+        <p contenteditable="true" style="font-size:13px;font-weight:700;color:#1B6B72;letter-spacing:0.12em;text-transform:uppercase;margin:0 0 12px 0;border-bottom:2px solid #4CC9C0;padding-bottom:6px;">Tim</p>
         <div style="margin-bottom:11px;"><p style="font-size:11px;font-weight:700;color:#4CC9C0;letter-spacing:0.08em;text-transform:uppercase;margin:0 0 2px 0;">Mangrove kayak</p><p style="font-size:14px;color:#1E292B;line-height:1.4;margin:0;">quick-dry tee, swim shorts, hat, water shoes, dry bag</p></div>
         <div style="margin-bottom:11px;"><p style="font-size:11px;font-weight:700;color:#4CC9C0;letter-spacing:0.08em;text-transform:uppercase;margin:0 0 2px 0;">Pool recharge</p><p style="font-size:14px;color:#1E292B;line-height:1.4;margin:0;">swim trunks, cover-up when walking</p></div>
         <div style="margin-bottom:11px;"><p style="font-size:11px;font-weight:700;color:#4CC9C0;letter-spacing:0.08em;text-transform:uppercase;margin:0 0 2px 0;">Morada Bay sunset</p><p style="font-size:14px;color:#1E292B;line-height:1.4;margin:0;">short-sleeve button-down, chinos, loafers</p></div>
@@ -2177,7 +2283,7 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
         <div style="margin-bottom:11px;"><p style="font-size:11px;font-weight:700;color:#4CC9C0;letter-spacing:0.08em;text-transform:uppercase;margin:0 0 2px 0;">Snook's nightcap</p><p style="font-size:14px;color:#1E292B;line-height:1.4;margin:0;">same dinner look, no change needed</p></div>
       </div>
       <div>
-        <p contenteditable="true" style="font-size:13px;font-weight:700;color:#1B6B72;letter-spacing:0.12em;text-transform:uppercase;margin:0 0 12px 0;border-bottom:2px solid #4CC9C0;padding-bottom:6px;">Traveler B</p>
+        <p contenteditable="true" style="font-size:13px;font-weight:700;color:#1B6B72;letter-spacing:0.12em;text-transform:uppercase;margin:0 0 12px 0;border-bottom:2px solid #4CC9C0;padding-bottom:6px;">Alivia</p>
         <div style="margin-bottom:11px;"><p style="font-size:11px;font-weight:700;color:#4CC9C0;letter-spacing:0.08em;text-transform:uppercase;margin:0 0 2px 0;">Mangrove kayak</p><p style="font-size:14px;color:#1E292B;line-height:1.4;margin:0;">rashguard + bikini, board shorts, hat, water shoes</p></div>
         <div style="margin-bottom:11px;"><p style="font-size:11px;font-weight:700;color:#4CC9C0;letter-spacing:0.08em;text-transform:uppercase;margin:0 0 2px 0;">Pool recharge</p><p style="font-size:14px;color:#1E292B;line-height:1.4;margin:0;">bikini, sarong for walking</p></div>
         <div style="margin-bottom:11px;"><p style="font-size:11px;font-weight:700;color:#4CC9C0;letter-spacing:0.08em;text-transform:uppercase;margin:0 0 2px 0;">Morada Bay sunset</p><p style="font-size:14px;color:#1E292B;line-height:1.4;margin:0;">light sundress, flat sandals</p></div>
@@ -2196,7 +2302,7 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
     </h2>
     <div style="flex-grow:1;display:grid;grid-template-columns:1fr 1fr;gap:32px;min-height:0;">
       <div>
-        <p contenteditable="true" style="font-size:13px;font-weight:700;color:#1B6B72;letter-spacing:0.12em;text-transform:uppercase;margin:0 0 12px 0;border-bottom:2px solid #E8B64C;padding-bottom:6px;">Traveler A</p>
+        <p contenteditable="true" style="font-size:13px;font-weight:700;color:#1B6B72;letter-spacing:0.12em;text-transform:uppercase;margin:0 0 12px 0;border-bottom:2px solid #E8B64C;padding-bottom:6px;">Tim</p>
         <div style="margin-bottom:11px;"><p style="font-size:11px;font-weight:700;color:#E8B64C;letter-spacing:0.08em;text-transform:uppercase;margin:0 0 2px 0;">Mangrove Mike's breakfast</p><p style="font-size:14px;color:#1E292B;line-height:1.4;margin:0;">tees + shorts, easy diner casual</p></div>
         <div style="margin-bottom:11px;"><p style="font-size:11px;font-weight:700;color:#E8B64C;letter-spacing:0.08em;text-transform:uppercase;margin:0 0 2px 0;">Pennekamp snorkel</p><p style="font-size:14px;color:#1E292B;line-height:1.4;margin:0;">rashguard, swim trunks, water shoes, hat</p></div>
         <div style="margin-bottom:11px;"><p style="font-size:11px;font-weight:700;color:#E8B64C;letter-spacing:0.08em;text-transform:uppercase;margin:0 0 2px 0;">Sol by the Sea lunch</p><p style="font-size:14px;color:#1E292B;line-height:1.4;margin:0;">button-down, shorts, boat shoes</p></div>
@@ -2204,7 +2310,7 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
         <div style="margin-bottom:11px;"><p style="font-size:11px;font-weight:700;color:#E8B64C;letter-spacing:0.08em;text-transform:uppercase;margin:0 0 2px 0;">Pierre's nightcap</p><p style="font-size:14px;color:#1E292B;line-height:1.4;margin:0;">collared shirt + slacks — casual elegance</p></div>
       </div>
       <div>
-        <p contenteditable="true" style="font-size:13px;font-weight:700;color:#1B6B72;letter-spacing:0.12em;text-transform:uppercase;margin:0 0 12px 0;border-bottom:2px solid #E8B64C;padding-bottom:6px;">Traveler B</p>
+        <p contenteditable="true" style="font-size:13px;font-weight:700;color:#1B6B72;letter-spacing:0.12em;text-transform:uppercase;margin:0 0 12px 0;border-bottom:2px solid #E8B64C;padding-bottom:6px;">Alivia</p>
         <div style="margin-bottom:11px;"><p style="font-size:11px;font-weight:700;color:#E8B64C;letter-spacing:0.08em;text-transform:uppercase;margin:0 0 2px 0;">Mangrove Mike's breakfast</p><p style="font-size:14px;color:#1E292B;line-height:1.4;margin:0;">casual sundress, sandals</p></div>
         <div style="margin-bottom:11px;"><p style="font-size:11px;font-weight:700;color:#E8B64C;letter-spacing:0.08em;text-transform:uppercase;margin:0 0 2px 0;">Pennekamp snorkel</p><p style="font-size:14px;color:#1E292B;line-height:1.4;margin:0;">bikini + rashguard, cover-up, water shoes</p></div>
         <div style="margin-bottom:11px;"><p style="font-size:11px;font-weight:700;color:#E8B64C;letter-spacing:0.08em;text-transform:uppercase;margin:0 0 2px 0;">Sol by the Sea lunch</p><p style="font-size:14px;color:#1E292B;line-height:1.4;margin:0;">sundress, flat sandals</p></div>
@@ -2223,7 +2329,7 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
     </h2>
     <div style="flex-grow:1;display:grid;grid-template-columns:1fr 1fr;gap:32px;min-height:0;">
       <div>
-        <p contenteditable="true" style="font-size:13px;font-weight:700;color:#1B6B72;letter-spacing:0.12em;text-transform:uppercase;margin:0 0 12px 0;border-bottom:2px solid #B79CFF;padding-bottom:6px;">Traveler A</p>
+        <p contenteditable="true" style="font-size:13px;font-weight:700;color:#1B6B72;letter-spacing:0.12em;text-transform:uppercase;margin:0 0 12px 0;border-bottom:2px solid #B79CFF;padding-bottom:6px;">Tim</p>
         <div style="margin-bottom:11px;"><p style="font-size:11px;font-weight:700;color:#B79CFF;letter-spacing:0.08em;text-transform:uppercase;margin:0 0 2px 0;">Balcony coffee</p><p style="font-size:14px;color:#1E292B;line-height:1.4;margin:0;">soft tee, shorts, robe until ready</p></div>
         <div style="margin-bottom:11px;"><p style="font-size:11px;font-weight:700;color:#B79CFF;letter-spacing:0.08em;text-transform:uppercase;margin:0 0 2px 0;">Conch House breakfast</p><p style="font-size:14px;color:#1E292B;line-height:1.4;margin:0;">tees + shorts, casual</p></div>
         <div style="margin-bottom:11px;"><p style="font-size:11px;font-weight:700;color:#B79CFF;letter-spacing:0.08em;text-transform:uppercase;margin:0 0 2px 0;">Beach &amp; paddleboards</p><p style="font-size:14px;color:#1E292B;line-height:1.4;margin:0;">swim trunks, rashguard, water shoes</p></div>
@@ -2231,7 +2337,7 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
         <div style="margin-bottom:11px;"><p style="font-size:11px;font-weight:700;color:#B79CFF;letter-spacing:0.08em;text-transform:uppercase;margin:0 0 2px 0;">Dinner en route</p><p style="font-size:14px;color:#1E292B;line-height:1.4;margin:0;">polo + chinos, easy</p></div>
       </div>
       <div>
-        <p contenteditable="true" style="font-size:13px;font-weight:700;color:#1B6B72;letter-spacing:0.12em;text-transform:uppercase;margin:0 0 12px 0;border-bottom:2px solid #B79CFF;padding-bottom:6px;">Traveler B</p>
+        <p contenteditable="true" style="font-size:13px;font-weight:700;color:#1B6B72;letter-spacing:0.12em;text-transform:uppercase;margin:0 0 12px 0;border-bottom:2px solid #B79CFF;padding-bottom:6px;">Alivia</p>
         <div style="margin-bottom:11px;"><p style="font-size:11px;font-weight:700;color:#B79CFF;letter-spacing:0.08em;text-transform:uppercase;margin:0 0 2px 0;">Balcony coffee</p><p style="font-size:14px;color:#1E292B;line-height:1.4;margin:0;">robe, then sundress</p></div>
         <div style="margin-bottom:11px;"><p style="font-size:11px;font-weight:700;color:#B79CFF;letter-spacing:0.08em;text-transform:uppercase;margin:0 0 2px 0;">Conch House breakfast</p><p style="font-size:14px;color:#1E292B;line-height:1.4;margin:0;">casual sundress, sandals</p></div>
         <div style="margin-bottom:11px;"><p style="font-size:11px;font-weight:700;color:#B79CFF;letter-spacing:0.08em;text-transform:uppercase;margin:0 0 2px 0;">Beach &amp; paddleboards</p><p style="font-size:14px;color:#1E292B;line-height:1.4;margin:0;">bikini + cover-up, water shoes</p></div>
