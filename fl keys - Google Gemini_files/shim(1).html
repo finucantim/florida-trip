@@ -2700,9 +2700,9 @@ function initializeSlideshowUi() {
         el.tagName === 'TEXTAREA') {
       return;
     }
-    if (e.key === 'ArrowRight') {
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
       showNextSlide();
-    } else if (e.key === 'ArrowLeft') {
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
       showPrevSlide();
     }
   });
