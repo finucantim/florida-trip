@@ -1423,10 +1423,10 @@ url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMExce
       const trackName = document.getElementById('audio-track-name');
 
       // Default soundtrack baked in from assets/ (Import MP3 / MP4 still overrides it)
-      const DEFAULT_TRACK = '../assets/01 - Florida Keys Soundtrack.m4a';
+      const DEFAULT_TRACK = '../assets/key largo.m4a';
       audioPlayer.src = DEFAULT_TRACK;
       audioPlayer.preload = 'auto';
-      trackName.textContent = '01 - Florida Keys Soundtrack.m4a';
+      trackName.textContent = 'key largo.m4a';
       playBtn.style.display = 'flex';
 
       importBtn.addEventListener('click', function () {
